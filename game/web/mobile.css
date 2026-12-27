@@ -1,0 +1,42 @@
+/* écran de téléphone : une seule colonne, des onglets en bas */
+body{padding-bottom:64px;-webkit-tap-highlight-color:transparent;user-select:none}
+input,select{user-select:text}
+#app>header{gap:6px 8px;padding:6px 8px;margin-bottom:8px}
+header .gen{font-size:15px}
+.turnbadge{font-size:19px;padding:2px 10px;flex:1 1 55%;text-align:center;overflow:hidden;text-overflow:ellipsis}
+.gauge{min-width:0;flex:1 1 28%;font-size:11px;max-width:none}.bar{height:6px}
+header>span:empty,header>button{display:none}
+.seas{font-size:12px}
+.code{font-size:40px;font-weight:800;letter-spacing:.25em;margin:4px 0}
+.qr{background:#fff;padding:12px;border-radius:12px;width:190px;margin:0 auto}.qr svg{display:block;width:100%;height:auto}
+.myres{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;width:100%}
+.myres div{background:#2e202c;border-radius:8px;text-align:center;padding:2px 0}
+.myres svg{width:17px;height:17px;vertical-align:middle}.myres b{font-size:15px;vertical-align:middle;margin-left:2px}
+.myres .prod{display:flex;width:max-content;margin:0 auto;font-size:11px;padding:0 6px;border-width:1px}
+main{grid-template-columns:1fr;padding:0 8px}
+#side{position:static!important;max-height:none!important;padding:0}
+#side,main>.col{gap:8px}
+.p-board,.p-cards,.actions,.p-std,.p-goals,.p-log,#side .player,#side .blue,.game-buttons{display:none!important}
+body[data-view=hand] .p-cards{display:block!important}
+body[data-view=board] .p-board,body[data-view=board] .actions,body[data-view=actions] .actions,body[data-view=board] .p-log{display:flex!important}
+body[data-view=board] .p-board,body[data-view=board] .p-log{display:block!important}
+body[data-view=actions] .p-std,body[data-view=goals] .p-goals,body[data-view=players] #side .player{display:block!important}
+body[data-view=actions] #side .blue{display:block!important}
+body[data-view=players] .game-buttons{display:flex!important}
+#side:empty{display:none}
+#board{min-height:0;max-height:none}
+.cards{justify-content:center;gap:8px;padding:4px 0}
+.card{width:calc(50% - 4px);max-width:200px}
+#zoom .card{width:260px;max-width:90vw}
+.panel{padding:8px}
+.actions button{flex:1 1 45%;justify-content:center}.actions .whose{width:100%;font-size:18px}
+.game-buttons{gap:8px;flex-wrap:wrap}.game-buttons button{flex:1;padding:10px}
+#nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#1d1116;border-top:1px solid var(--line);z-index:6}
+#nav:empty{display:none}
+#nav button{flex:1;border:0;border-radius:0;background:none;padding:12px 2px;font-size:13px}
+#nav button.on{color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}
+#overlay:not(:empty){padding:6px}
+.modal{width:100%;padding:12px}
+.modal .opts button,.modal input,.modal select{padding:11px}
+.notice{margin:0 8px 8px;padding:7px 10px;border-radius:10px;background:#2e202c;border:1px solid var(--line);text-align:center}
+.notice.mine{background:var(--accent);color:#22110a;font-weight:700}

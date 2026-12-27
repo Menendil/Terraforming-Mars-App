@@ -1,2 +1,45 @@
-# Terraforming-Mars-App
-Terraforming Mars App on Androïd
+# Mars — application Android (Bluetooth, sans internet)
+
+2 à 5 joueurs, chacun sur son téléphone Android (7.0 ou plus récent). Aussi jouable seul.
+
+## Construire l'APK avec GitHub
+
+1. Créez un dépôt **privé et vide** sur github.com.
+2. Dans ce dossier (décompressé), avec [Git](https://git-scm.com/download/win) installé :
+
+       git init
+       git add .
+       git commit -m "Mars Android"
+       git branch -M main
+       git remote add origin https://github.com/VOTRE_NOM/VOTRE_DEPOT.git
+       git push -u origin main
+
+3. Onglet **Actions** du dépôt → « APK Android » → attendez la coche verte.
+4. En bas de la page de cette exécution, téléchargez **mars-apk** et décompressez-le : `app-debug.apk`.
+
+## Installer et jouer
+
+1. Envoyez l'APK à chaque téléphone (câble USB ou partage Bluetooth), ouvrez-le et autorisez
+   l'installation depuis cette source.
+2. L'hôte : votre nom → « Créer une partie ». Acceptez les autorisations et la visibilité Bluetooth.
+3. Les invités : votre nom → « Rejoindre » → scannez le QR code de l'hôte (ou tapez son code).
+4. L'hôte appuie sur « Commencer la partie ».
+
+Aucun appairage n'est nécessaire. Sur Android 11 ou plus ancien, l'invité doit activer la localisation.
+La visibilité dure 5 minutes : le bouton « Code / QR » de l'hôte permet de la relancer.
+Pendant la partie, le téléphone hôte s'appelle « Mars-1234 » en Bluetooth ; son nom est remis ensuite.
+
+À savoir :
+- L'hôte garde l'application ouverte ; la partie vit sur son téléphone.
+- Sauvegarde manuelle : onglet « Joueurs » de l'hôte. Pour reprendre, rassemblez le même nombre de joueurs.
+- Un invité déconnecté reprend sa place en rejoignant avec le même nom.
+
+## Contenu
+
+- `game/` : règles et cartes (Python, JSON), interface (`web/`), protocole multijoueur (`host.py`).
+  Sur PC : `cd game && python server.py`.
+- `android/` : écran et transport Bluetooth (Java).
+- `android/app/debug.keystore` : clé de test, sans secret, pour que les mises à jour s'installent par-dessus.
+
+Tests : `cd game && python test.py && python test_host.py`.
+Règles adaptées de https://github.com/terraforming-mars/terraforming-mars (GPL-3.0, voir LICENSE).

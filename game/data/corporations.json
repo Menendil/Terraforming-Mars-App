@@ -1,0 +1,20 @@
+[
+  {"name": "Beginner Corporation", "set": "base", "type": "corporation", "tags": [], "behavior": {"drawCard": 10}, "startingMegaCredits": 42},
+  {"name": "CrediCor", "set": "base", "type": "corporation", "tags": [], "startingMegaCredits": 57},
+  {"name": "Ecoline", "set": "base", "type": "corporation", "tags": ["plant"], "behavior": {"production": {"plants": 2}, "stock": {"plants": 3}, "greeneryDiscount": 1}, "startingMegaCredits": 36},
+  {"name": "Helion", "set": "base", "type": "corporation", "tags": ["space"], "behavior": {"production": {"heat": 3}}, "startingMegaCredits": 42},
+  {"name": "Interplanetary Cinematics", "set": "base", "type": "corporation", "tags": ["building"], "behavior": {"stock": {"steel": 20}}, "startingMegaCredits": 30},
+  {"name": "Inventrix", "set": "base", "type": "corporation", "tags": ["science"], "firstAction": {"text": "Draw 3 cards", "drawCard": 3}, "startingMegaCredits": 45, "requirementBonus": {"steps": 2}},
+  {"name": "Mining Guild", "set": "base", "type": "corporation", "tags": ["building", "building"], "behavior": {"production": {"steel": 1}, "stock": {"steel": 5}}, "startingMegaCredits": 30},
+  {"name": "PhoboLog", "set": "base", "type": "corporation", "tags": ["space"], "behavior": {"stock": {"titanium": 10}, "titaniumValue": 1}, "startingMegaCredits": 23},
+  {"name": "Tharsis Republic", "set": "base", "type": "corporation", "tags": ["building"], "firstAction": {"text": "Place a city tile", "city": {}}, "startingMegaCredits": 40},
+  {"name": "ThorGate", "set": "base", "type": "corporation", "tags": ["power"], "behavior": {"production": {"energy": 1}}, "cardDiscount": {"tag": "power", "amount": 3}, "startingMegaCredits": 48},
+  {"name": "United Nations Mars Initiative", "set": "base", "type": "corporation", "tags": ["earth"], "startingMegaCredits": 40},
+  {"name": "Saturn Systems", "set": "corporate", "type": "corporation", "tags": ["jovian"], "behavior": {"production": {"titanium": 1}}, "startingMegaCredits": 42},
+  {"name": "Teractor", "set": "corporate", "type": "corporation", "tags": ["earth"], "cardDiscount": {"tag": "earth", "amount": 3}, "startingMegaCredits": 60},
+  {"name": "Cheung Shing MARS", "set": "prelude", "type": "corporation", "tags": ["building"], "behavior": {"production": {"megacredits": 3}}, "cardDiscount": {"tag": "building", "amount": 2}, "startingMegaCredits": 44},
+  {"name": "Point Luna", "set": "prelude", "type": "corporation", "tags": ["space", "earth"], "behavior": {"production": {"titanium": 1}}, "startingMegaCredits": 38},
+  {"name": "Robinson Industries", "set": "prelude", "type": "corporation", "tags": [], "startingMegaCredits": 47},
+  {"name": "Valley Trust", "set": "prelude", "type": "corporation", "tags": ["earth"], "cardDiscount": {"tag": "science", "amount": 2}, "startingMegaCredits": 37},
+  {"name": "Vitor", "set": "prelude", "type": "corporation", "tags": ["earth"], "startingMegaCredits": 48}
+]

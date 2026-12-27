@@ -1,0 +1,499 @@
+let veilTimer, S = null, picks = [], tab = "hand", veil = false, seen = null, peek = false;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const COLORS = [0, 1, 2, 3, 4].map(i => `var(--p${i})`);
+
+async function api(path, body) {
+  const r = await fetch("/api/" + path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
+  const data = await r.json();
+  if (!r.ok) return alert(data.error);
+  S = data.none ? null : data;
+  picks = []; peek = false;
+  // En partie à deux, on cache l'écran quand la main change de joueur.
+  if (S && !S.solo && !S.over) { if (seen !== null && seen !== S.viewer) { veil = true; tab = "hand"; clearTimeout(veilTimer); veilTimer = setTimeout(() => { veil = false; renderOverlay(); }, 1000); } seen = S.viewer; }
+  render();
+}
+const act = ({auto, usable, ...action}) => api("act", {action});
+const answer = p => api("answer", {picks: p});
+
+/* ---------- icônes originales ---------- */
+const badge = (bg, inner) => `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="${bg}" stroke="#fff8" />${inner}</svg>`;
+const TAG = {
+  building: badge("#8a5a32", '<path d="M5 18V11l7-5 7 5v7h-5v-4h-4v4z" fill="#fff"/>'),
+  space: badge("#222a44", '<path d="M12 4l3 7 5 2-6 1-2 6-2-6-6-1 5-2z" fill="#ffd34d"/>'),
+  science: badge("#e8e8f4", '<path d="M10 5h4v5l4 8H6l4-8z" fill="#5b4bb5"/>'),
+  power: badge("#6b2d8f", '<path d="M13 3L7 13h4l-1 8 7-11h-4z" fill="#ffe14d"/>'),
+  earth: badge("#2471c4", '<path d="M6 8c4-3 6 1 4 3s1 3-1 5-4-4-3-8zM14 6c3 1 5 4 4 6s-4 0-3-2-2-3-1-4z" fill="#5fc46a"/>'),
+  jovian: badge("#b56a2a", '<circle cx="12" cy="12" r="5" fill="#f3d3a0"/><ellipse cx="12" cy="12" rx="9" ry="3" fill="none" stroke="#fff" stroke-width="1.5" transform="rotate(-20 12 12)"/>'),
+  plant: badge("#3f9b4f", '<path d="M6 17C5 9 11 5 19 5c0 8-4 13-11 11l-3 3z" fill="#d8f5a2"/>'),
+  microbe: badge("#8bbf2e", '<circle cx="9" cy="10" r="4" fill="#eaffc4"/><circle cx="15" cy="15" r="3" fill="#eaffc4"/><circle cx="16" cy="8" r="2" fill="#eaffc4"/>'),
+  animal: badge("#2f7f7a", '<circle cx="7" cy="10" r="2.2" fill="#fff"/><circle cx="12" cy="7" r="2.2" fill="#fff"/><circle cx="17" cy="10" r="2.2" fill="#fff"/><path d="M7 17c0-7 10-7 10 0-2 2-3 0-5 0s-3 2-5 0z" fill="#fff"/>'),
+  city: badge("#76808c", '<path d="M5 19v-8h4V6h6v7h4v6z" fill="#fff"/>'),
+  wild: badge("#666", '<text x="12" y="17" text-anchor="middle" font-size="14" fill="#fff" font-weight="bold">?</text>'),
+  event: badge("#d3503c", '<path d="M12 4l2 5 6-1-4 4 4 5-6-1-2 5-2-5-6 1 4-5-4-4 6 1z" fill="#ffe9b0"/>')
+};
+const RES = {
+  megacredits: ["M€", '<svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="4" fill="#e8b43c"/><text x="12" y="17" text-anchor="middle" font-size="12" font-weight="800" fill="#3a2400">M€</text></svg>'],
+  steel: ["Acier", '<svg viewBox="0 0 24 24"><path d="M3 17l4-9h10l4 9z" fill="#a9713f"/><path d="M7 8h10l-2 4H9z" fill="#d29a63"/></svg>'],
+  titanium: ["Titane", '<svg viewBox="0 0 24 24"><path d="M12 2l9 8-9 12-9-12z" fill="#7b8696"/><path d="M12 2l4 8-4 12-4-12z" fill="#c8d2e0"/></svg>'],
+  plants: ["Plantes", '<svg viewBox="0 0 24 24"><path d="M4 20C3 9 10 4 21 4c0 11-6 16-14 14z" fill="#53b957"/><path d="M5 20L16 9" stroke="#1f5d28" stroke-width="2"/></svg>'],
+  energy: ["Énergie", '<svg viewBox="0 0 24 24"><path d="M14 2L5 14h6l-1 8 9-13h-6z" fill="#c46be8"/></svg>'],
+  heat: ["Chaleur", '<svg viewBox="0 0 24 24"><path d="M12 2c1 6 7 7 7 13a7 7 0 01-14 0c0-4 3-5 3-8 3 2 3 4 3 5 2-2 2-6 1-10z" fill="#f4682f"/></svg>']
+};
+
+/* ---------- illustrations des cartes (générées, une variante par nom) ---------- */
+function art(c) {
+  let h = 0; for (const ch of c.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const r = n => (h = (h * 1103515245 + 12345) >>> 0) % n;
+  const main = c.tags[0] || (c.type === "event" ? "event" : "building");
+  const sky = {space:["#0b1030","#3a2a66"], jovian:["#120f2a","#6b3a2a"], science:["#1d2150","#4b7bb0"], plant:["#7fc7d9","#e6f2b8"], animal:["#86c5e8","#f4e7b5"], microbe:["#12352c","#4f9a5a"], power:["#2a1244","#b0508a"], earth:["#071a3a","#1f5a96"], city:["#f29a63","#5a2d4e"], building:["#f4b183","#9b4a3a"], wild:["#333","#777"], event:["#3a0d10","#e2662f"]}[main];
+  const id = "g" + h.toString(36);
+  let s = `<svg class="art" viewBox="0 0 170 74" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient></defs><rect width="170" height="74" fill="url(#${id})"/>`;
+  if (["space","jovian","earth","science","power","event"].includes(main)) for (let i = 0; i < 16; i++) s += `<circle cx="${r(170)}" cy="${r(45)}" r="${1 + r(2) / 2}" fill="#fff" opacity=".7"/>`;
+  const x = 45 + r(80);
+  const ground = col => `<path d="M0 ${56 + r(8)} Q${40 + r(30)} ${44 + r(10)} 90 ${58 + r(6)} T170 ${54 + r(8)} V74 H0z" fill="${col}"/>`;
+  if (main === "building" || main === "city") { s += ground("#7c3426"); for (let i = 0; i < 4; i++) { const bx = 20 + i * 34 + r(12), bh = 14 + r(26); s += main === "city" || r(2) ? `<rect x="${bx}" y="${62 - bh}" width="${12 + r(8)}" height="${bh}" fill="#e9dccb"/><rect x="${bx + 3}" y="${66 - bh}" width="4" height="5" fill="#f4b942"/>` : `<path d="M${bx} 62a14 14 0 0128 0z" fill="#cfe8ef" stroke="#567" />`; } }
+  else if (main === "space") s += ground("#5b2a3c") + `<g transform="translate(${x} 32) rotate(${20 + r(40)})"><path d="M0-22c9 9 9 22 4 32h-8c-5-10-5-23 4-32z" fill="#e8edf5"/><circle cy="-6" r="4" fill="#3d7ed0"/><path d="M-4 10l-6 8 6-2zM4 10l6 8-6-2z" fill="#d3503c"/><path d="M-3 12l3 14 3-14z" fill="#ffb02e"/></g>`;
+  else if (main === "jovian") s += `<circle cx="${x}" cy="36" r="${22 + r(8)}" fill="#d99a5b"/><path d="M${x-28} 30q28 8 56 0M${x-28} 42q28 8 56 0" stroke="#8d4f2f" stroke-width="4" fill="none" opacity=".7"/><ellipse cx="${x}" cy="36" rx="48" ry="8" fill="none" stroke="#f3dcb4" stroke-width="3" transform="rotate(${-10 - r(20)} ${x} 36)"/><circle cx="${r(40) + 10}" cy="${12 + r(20)}" r="5" fill="#bbb"/>`;
+  else if (main === "earth") s += `<circle cx="${x}" cy="40" r="28" fill="#2f86d6"/><path d="M${x-18} 25q14-9 18 2t-8 14q-10 2-10-16zM${x+6} 40q16-6 18 4t-12 16q-10-8-6-20z" fill="#57b368"/><ellipse cx="${x-4}" cy="34" rx="20" ry="3" fill="#fff" opacity=".6"/>`;
+  else if (main === "science") s += ground("#33244c") + `<g transform="translate(${x} 38)" fill="none" stroke="#bfe8ff" stroke-width="2"><ellipse rx="30" ry="10"/><ellipse rx="30" ry="10" transform="rotate(60)"/><ellipse rx="30" ry="10" transform="rotate(120)"/><circle r="6" fill="#ffd34d" stroke="none"/></g>`;
+  else if (main === "power") { s += ground("#3b1d3a"); for (let i = 0; i < 3; i++) { const tx = 30 + i * 52 + r(14), ty = 24 + r(14); s += `<path d="M${tx} ${ty}V66" stroke="#eee" stroke-width="3"/><g stroke="#eee" stroke-width="3"><path d="M${tx} ${ty}l0-14M${tx} ${ty}l12 8M${tx} ${ty}l-12 8"/></g>`; } s += `<path d="M${x} 4l-10 24h8l-4 20 16-28h-9z" fill="#ffe14d"/>`; }
+  else if (main === "plant") { s += ground("#4f8a3a"); for (let i = 0; i < 6; i++) { const tx = 10 + i * 28 + r(14), th = 16 + r(24); s += `<path d="M${tx} 66v-${th/2}" stroke="#6b4226" stroke-width="3"/><path d="M${tx-10} ${66-th/2}L${tx} ${56-th}L${tx+10} ${66-th/2}z" fill="${["#2f7d3c","#3f9b4f","#6cb648"][r(3)]}"/>`; } }
+  else if (main === "animal") s += ground("#8aaa4a") + `<g transform="translate(${x} 44)" fill="#5a3a2a"><ellipse rx="20" ry="11"/><circle cx="19" cy="-10" r="8"/><path d="M15-17l-1-9 7 6zM-14 6v16h5V8zM8 8v14h5V6zM-19-3q-14-6-11-14 6 8 14 8z"/><circle cx="22" cy="-11" r="1.6" fill="#fff"/></g>`;
+  else if (main === "microbe") for (let i = 0; i < 7; i++) { const cx = 15 + r(140), cy = 10 + r(54), rr = 6 + r(12); s += `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="#b7ef7a" opacity=".55" stroke="#eaffc4"/><circle cx="${cx+2}" cy="${cy-2}" r="${rr/3}" fill="#3d7a35"/>`; }
+  else s += ground("#5a1f1a") + `<path d="M${x+55} 0L${x} 46l10 6z" fill="#ffd27a" opacity=".8"/><path d="M${x-22} 56l12-8-3-14 12 9 9-15 3 17 15-6-8 14 14 8z" fill="#ffb02e"/><circle cx="${x}" cy="50" r="8" fill="#fff0c0"/>`;
+  return s + "</svg>";
+}
+
+/* ---------- effets dessinés en icônes ---------- */
+const svg = (inner, cls = "ic") => `<svg class="${cls}" viewBox="0 0 24 24">${inner}</svg>`;
+const hex = (fill, inner) => svg(`<path d="M12 1l10 5.5v11L12 23 2 17.500v-11z" fill="${fill}" stroke="#3a2418" stroke-width="1.200"/>${inner}`);
+const ICON = {
+  temperature: svg('<path d="M9 4a3 3 0 016 0v9a6 6 0 11-6 0z" fill="#fff" stroke="#5a3a2a" stroke-width="1.500"/><circle cx="12" cy="17" r="3.500" fill="#e0452f"/><path d="M12 17V7" stroke="#e0452f" stroke-width="2.500"/>'),
+  oxygen: svg('<circle cx="12" cy="12" r="11" fill="#d7f0f5" stroke="#3f8f9f" stroke-width="1.500"/><text x="12" y="16" text-anchor="middle" font-size="11" font-weight="800" fill="#1d5560">O₂</text>'),
+  ocean: hex("#2f86d6", '<path d="M5 10q3.500-4 7 0t7 0M5 16q3.500-4 7 0t7 0" stroke="#fff" fill="none" stroke-width="2"/>'),
+  greenery: hex("#3f9b4f", '<path d="M12 4l6 9h-4v2l4 4H6l4-4v-2H6z" fill="#d8f5a2"/>'),
+  city: hex("#8f939c", '<path d="M6 18v-7h4V6h5v7h3v5z" fill="#fff"/>'),
+  tile: hex("#c98f45", '<path d="M12 6l2 4 5 .500-4 3 1 5-4-3-4 3 1-5-4-3 5-.500z" fill="#fff2b0"/>'),
+  tr: svg('<rect x="1" y="3" width="22" height="18" rx="5" fill="#e07b2f"/><text x="12" y="16" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">NT</text>'),
+  card: svg('<rect x="5" y="2" width="14" height="20" rx="2" fill="#fff8e8" stroke="#5a3a2a" stroke-width="1.500"/><text x="12" y="17" text-anchor="middle" font-size="12" font-weight="800" fill="#5a3a2a">?</text>'),
+  animal: TAG.animal.replace("<svg ", '<svg class="ic" '), microbe: TAG.microbe.replace("<svg ", '<svg class="ic" '),
+  science: TAG.science.replace("<svg ", '<svg class="ic" '),
+  fighter: svg('<path d="M12 2l4 10 6 6-8-2-2 6-2-6-8 2 6-6z" fill="#55627a"/>'),
+  resource: svg('<rect x="4" y="4" width="16" height="16" rx="3" fill="#b9a5a8"/><text x="12" y="17" text-anchor="middle" font-size="13" fill="#271a17">✱</text>')
+};
+const tagIcon = t => TAG[t].replace("<svg ", '<svg class="ic" ');
+const resIcon = (r, label) => r === "megacredits" && label !== undefined
+  ? svg(`<rect x="1" y="1" width="22" height="22" rx="5" fill="#f2c14a" stroke="#8a6210" stroke-width="1.500"/><text x="12" y="17" text-anchor="middle" font-size="13" font-weight="800" fill="#3a2400">${label}</text>`)
+  : RES[r][1].replace("<svg ", '<svg class="ic" ');
+const item = html => `<span class="it">${html}</span>`;
+const many = (icon, n) => n > 0 && n <= 3 ? icon.repeat(n) : `<b>${n}</b>${icon}`;
+const prodBox = html => html ? `<span class="prod" title="Production">${html}</span>` : "";
+
+function amount(res, v) {
+  if (typeof v === "number") {
+    const sign = v < 0 ? "<b>−</b>" : "", n = Math.abs(v);
+    return item(sign + (res === "megacredits" ? resIcon(res, n) : many(resIcon(res), n)));
+  }
+  let per = tagIcon("event");
+  if (v.tag) per = tagIcon(v.tag);
+  if (v.cities) per = ICON.city;
+  const red = v.others || v.cities || v.all;
+  return item(`${res === "megacredits" ? resIcon(res, 1) : resIcon(res)}<b>/</b>${v.per > 1 ? `<b>${v.per}</b>` : ""}<span class="${red ? "any" : ""}">${per}</span>`);
+}
+
+function effects(b) {
+  if (!b) return "";
+  if (b.or) return b.or.behaviors.map(effects).join('<em>ou</em>');
+  const list = o => Object.entries(o || {}).map(([r, v]) => amount(r, v)).join("");
+  let out = prodBox(list(b.production));
+  const d = b.decreaseAnyProduction;
+  if (d) out += prodBox(item(`<b>−</b><span class="any" title="N'importe quel joueur">${many(resIcon(d.type), d.count)}</span>`));
+  out += list(b.stock);
+  for (const [name, n] of Object.entries(b.global || {})) out += item(many(ICON[name], n));
+  if (b.tr) out += item(many(ICON.tr, b.tr));
+  if (b.ocean) out += item(many(ICON.ocean, b.ocean.count || 1));
+  if (b.greenery) out += item(ICON.greenery);
+  if (b.city) out += item(ICON.city);
+  if (b.tile) out += item(ICON.tile);
+  const dc = b.drawCard;
+  if (dc !== undefined) out += item(typeof dc === "number" ? many(ICON.card, dc) : many(ICON.card, dc.count || 1) + (dc.tag ? tagIcon(dc.tag) : "") + (dc.keep ? `<small>garde ${dc.keep}</small>` : "") + (dc.pay ? "<small>achat</small>" : ""));
+  if (b.removeAnyPlants) out += item(`<b>−</b><span class="any">${many(resIcon("plants"), b.removeAnyPlants)}</span>`);
+  if (b.addResources) out += item("<b>+</b>" + many(ICON.resource, b.addResources));
+  for (const a of [].concat(b.addResourcesToAnyCard || [])) out += item("<b>+</b>" + many(ICON[String(a.type || "resource").toLowerCase()], a.count || 1) + "<small>sur une carte</small>");
+  if (b.steelValue) out += item(resIcon("steel") + "<b>+1</b>" + resIcon("megacredits", 1));
+  if (b.titaniumValue) out += item(resIcon("titanium") + "<b>+1</b>" + resIcon("megacredits", 1));
+  if (b.greeneryDiscount) out += item(`<b>${8 - b.greeneryDiscount}</b>${resIcon("plants")}<b>→</b>${ICON.greenery}`);
+  return out;
+}
+
+function actionIcons(a) {
+  if (a.or) return a.or.behaviors.map(actionIcons).join('<em>ou</em>');
+  let cost = Object.entries(a.spend || {}).map(([r, n]) => r === "resourcesHere" ? item(many(ICON.resource, n)) : RES[r] ? amount(r, n) : "").join("");
+  const rm = a.removeResourcesFromAnyCard;
+  if (rm) cost = item(`<span class="any">${ICON[rm.type.toLowerCase()]}</span>`);
+  const rest = Object.fromEntries(Object.entries(a).filter(([k]) => !["spend", "removeResourcesFromAnyCard", "title"].includes(k)));
+  return `<span class="act">${cost}<b class="arrow">➜</b>${effects(rest)}</span>`;
+}
+
+// Cartes dont les effets sont codés en Python (special.py) : leurs icônes sont décrites ici.
+const R_ = (r, n) => amount(r, n), P_ = (r, n) => prodBox(amount(r, n));
+const ON = (trigger, result) => `<span class="act">${trigger}<b class="arrow">:</b>${result}</span>`;
+const OR_ = (...x) => x.join("<em>ou</em>");
+const ANY = html => `<span class="any">${html}</span>`;
+const plus = (icon, n = 1) => item("<b>+</b>" + many(icon, n));
+const lose = (r, n) => item("<b>−</b>" + ANY(r === "megacredits" ? resIcon(r, n) : many(resIcon(r), n)));
+const tags_ = (...t) => t.map(tagIcon).join("");
+const SPECIAL_ICONS = {
+  "Arctic Algae": () => ON(ICON.ocean, R_("plants", 2)),
+  "Herbivores": () => ON(ICON.greenery, plus(ICON.animal)),
+  "Pets": () => ON(ANY(ICON.city), plus(ICON.animal)),
+  "Rover Construction": () => ON(ANY(ICON.city), R_("megacredits", 2)),
+  "Immigrant City": () => P_("energy", -1) + P_("megacredits", -2) + item(ICON.city) + ON(ANY(ICON.city), P_("megacredits", 1)),
+  "Tharsis Republic": () => ON(ICON.city, R_("megacredits", 3)) + ON(ANY(ICON.city), P_("megacredits", 1)),
+  "Decomposers": () => ON(tags_("animal", "plant", "microbe"), plus(ICON.microbe)),
+  "Ecological Zone": () => item(ICON.tile) + ON(tags_("animal", "plant"), plus(ICON.animal)),
+  "Optimal Aerobraking": () => ON(tags_("space", "event"), R_("megacredits", 3) + R_("heat", 3)),
+  "Media Group": () => ON(tags_("event"), R_("megacredits", 3)),
+  "Interplanetary Cinematics": () => ON(tags_("event"), R_("megacredits", 2)),
+  "Mars University": () => ON(tags_("science"), item("<b>−</b>" + ICON.card + "<b>+</b>" + ICON.card)),
+  "Olympus Conference": () => ON(tags_("science"), OR_(plus(ICON.science), item("<b>−</b>" + ICON.science + "<b>+</b>" + ICON.card))),
+  "Viral Enhancers": () => ON(tags_("plant", "animal", "microbe"), OR_(R_("plants", 1), plus(ICON.resource))),
+  "Standard Technology": () => ON("<small>projet standard</small>", R_("megacredits", 3)),
+  "CrediCor": () => ON(item(resIcon("megacredits", "20+")), R_("megacredits", 4)),
+  "Saturn Systems": () => ON(ANY(tags_("jovian")), P_("megacredits", 1)),
+  "Point Luna": () => ON(tags_("earth"), item(ICON.card)),
+  "Mining Guild": () => ON(resIcon("steel") + resIcon("titanium"), P_("steel", 1)),
+  "Helion": () => ON(resIcon("heat"), resIcon("megacredits", "")),
+  "ThorGate": () => ON("<small>centrale</small>", item("<b>−</b>" + resIcon("megacredits", 3))),
+  "Vitor": () => ON("<small>carte à PV</small>", R_("megacredits", 3)),
+  "United Nations Mars Initiative": () => ON(item(resIcon("megacredits", 3)), ICON.tr),
+  "Robinson Industries": () => ON(item(resIcon("megacredits", 4)), prodBox(ICON.resource)),
+  "Extreme-Cold Fungus": () => OR_(R_("plants", 1), plus(ICON.microbe, 2)),
+  "Search For Life": () => ON(item(resIcon("megacredits", 1)), tags_("microbe") + "<b>?</b>" + plus(ICON.science)),
+  "Power Infrastructure": () => ON(item("<b>X</b>" + resIcon("energy")), item("<b>X</b>" + resIcon("megacredits", ""))),
+  "Insulation": () => prodBox(item("<b>−X</b>" + resIcon("heat"))) + prodBox(item("<b>+X</b>" + resIcon("megacredits", ""))),
+  "Large Convoy": () => OR_(R_("plants", 5), plus(ICON.animal, 4)),
+  "Imported Hydrogen": () => OR_(R_("plants", 3), plus(ICON.microbe, 3), plus(ICON.animal, 2)),
+  "Local Heat Trapping": () => R_("heat", -5) + OR_(R_("plants", 4), plus(ICON.animal, 2)),
+  "Moss": () => R_("plants", -1), "Nitrophilic Moss": () => R_("plants", -2),
+  "Nitrogen-Rich Asteroid": () => OR_(P_("plants", 1), ON(many(tagIcon("plant"), 3), P_("plants", 4))),
+  "Mining Rights": () => item(ICON.tile) + prodBox(OR_(resIcon("steel"), resIcon("titanium"))),
+  "Mining Area": () => item(ICON.tile) + prodBox(OR_(resIcon("steel"), resIcon("titanium"))),
+  "Industrial Center": () => item(ICON.tile),
+  "Urbanized Area": () => P_("energy", -1) + item(ICON.city),
+  "Noctis City": () => P_("energy", -1) + item(ICON.city),
+  "Lava Tube Settlement": () => item(ICON.city),
+  "Land Claim": () => item(ICON.tile),
+  "Terraforming Ganymede": () => item(ICON.tr) + item(ICON.tr + "<b>/</b>" + tagIcon("jovian")),
+  "Asteroid Mining Consortium": () => lose("titanium", 1).replace('class="it"', 'class="prod"') + P_("titanium", 1),
+  "Great Escarpment Consortium": () => prodBox(lose("steel", 1)) + P_("steel", 1),
+  "Energy Tapping": () => prodBox(lose("energy", 1)) + P_("energy", 1),
+  "Power Supply Consortium": () => prodBox(lose("energy", 1)) + P_("energy", 1),
+  "Hackers": () => prodBox(lose("megacredits", 2)),
+  "Hired Raiders": () => OR_(R_("steel", 2), R_("megacredits", 3)),
+  "Sabotage": () => OR_(lose("titanium", 3), lose("steel", 4), lose("megacredits", 7)),
+  "Virus": () => OR_(item("<b>−</b>" + ANY(many(ICON.animal, 2))), lose("plants", 5)),
+  "Flooding": () => item(ICON.ocean) + lose("megacredits", 4),
+  "Robotic Workforce": () => prodBox(tags_("building") + "<b>×2</b>"),
+  "Indentured Workers": () => item(ICON.card + "<b>:</b><b>−</b>" + resIcon("megacredits", 8)),
+  "Eccentric Sponsor": () => item(ICON.card + "<b>:</b><b>−</b>" + resIcon("megacredits", 25)),
+};
+
+function iconsHTML(c) {
+  let out = effects(c.behavior);
+  if (SPECIAL_ICONS[c.name]) out += SPECIAL_ICONS[c.name]();
+  if (c.firstAction) out += `<span class="act"><small>1re action</small>${effects(c.firstAction)}</span>`;
+  if (c.action) out += actionIcons(c.action);
+  const d = c.cardDiscount;
+  if (d) out += item((d.tag ? tagIcon(d.tag) : ICON.card) + "<b>:</b><b>−</b>" + resIcon("megacredits", d.amount));
+  if (c.type === "prelude" && c.startingMegaCredits < 0) out += item("<b>−</b>" + resIcon("megacredits", -c.startingMegaCredits));
+  return out;
+}
+
+function reqHTML(c) {
+  return (c.requirements || []).map(r => {
+    const word = r.max ? "max" : "min";
+    if ("temperature" in r) return `${word} ${r.temperature} °C ${ICON.temperature}`;
+    if ("oxygen" in r) return `${word} ${r.oxygen} % ${ICON.oxygen}`;
+    if ("oceans" in r) return `${word} ${many(ICON.ocean, r.oceans)}`;
+    if (r.tag) return many(tagIcon(r.tag), r.count || 1);
+    if (r.production) return prodBox(resIcon(r.production));
+    if (r.greeneries) return many(ICON.greenery, r.greeneries);
+    if (r.cities) return many(ICON.city, r.cities);
+    return "";
+  }).join(" ");
+}
+
+function goalIcon(counter) {
+  const [kind, arg] = counter.split(":");
+  if (kind === "tag") return tagIcon(arg);
+  if (kind === "production") return prodBox(resIcon(arg));
+  if (kind === "resource") return arg.split("+").map(r => resIcon(r)).join("");
+  return {tr: ICON.tr, cities: ICON.city, greeneries: ICON.greenery, tiles: ICON.tile, hand: ICON.card}[kind] || ICON.resource;
+}
+
+const KIND = {automated: "Automatisée", active: "Active", event: "Événement", prelude: "Prélude", corporation: "Corporation"};
+function vpBadge(c) {
+  const v = c.victoryPoints;
+  if (v == null) return "";
+  let body = v;
+  if (v === "special") body = "3<small>?</small>";
+  else if (typeof v === "object") {
+    if ("resourcesHere" in v) body = `${v.each || 1}/${v.per > 1 ? v.per : ""}${ICON[String(c.resourceType || "resource").toLowerCase()]}`;
+    else if (v.tag) body = "1/" + tagIcon(v.tag);
+    else if ("nextToThis" in v) body = "1/" + ("oceans" in v ? ICON.ocean : ICON.city);
+    else body = `1/${v.per > 1 ? v.per : ""}${ICON.city}`;
+  }
+  return `<span class="vp" title="${esc(c.vp)}">${body}</span>`;
+}
+const tagRow = c => c.tags.concat(c.type === "event" ? ["event"] : []).map(t => TAG[t] || "").join("");
+function cardHTML(c, cls = "", attrs = "") {
+  return `<div class="card ${c.type} ${cls}" ${attrs}><header>${c.cost != null ? `<span class="cost">${c.price ?? c.cost}</span>` : ""}<span class="tg">${tagRow(c)}</span></header>
+  <div class="title">${esc(c.name)}</div>${art(c)}${c.req ? `<div class="req" title="Requiert : ${esc(c.req)}">${reqHTML(c)}</div>` : ""}
+  <div class="fx">${iconsHTML(c)}</div><div class="txt">${esc(c.text)}</div><div class="foot"><span class="kind">${KIND[c.type]}</span>${c.money != null ? `<span>Départ : ${c.money} M€</span>` : ""}${c.resources != null ? `<span>● ${c.resources} ${esc(c.resourceType)}</span>` : ""}${vpBadge(c)}</div></div>`;
+}
+
+/* ---------- rappel des cartes à usage unique, zoom ---------- */
+const oneShot = c => c.type === "automated" || c.type === "event";
+let zoomed = [];
+function chip(c) {
+  const i = zoomed.push(c) - 1;
+  const pts = c.victoryPoints == null ? "" : `<b class="pts">${c.points} PV</b>`;
+  return `<button class="chip ${c.type}" onclick="zoom(${i})" title="Voir la carte"><span class="tg">${tagRow(c)}</span><span>${esc(c.name)}</span>${pts}</button>`;
+}
+function zoom(i) { $("#zoom").innerHTML = i == null ? "" : cardHTML(zoomed[i]); }
+function reminder(p) {
+  const cards = p.played.filter(oneShot);
+  if (!cards.length) return "";
+  const points = cards.reduce((n, c) => n + (c.victoryPoints == null ? 0 : c.points), 0);
+  return `<h3 class="sep">Cartes vertes et événements joués — ${points} PV</h3><div class="chips">${cards.map(chip).join("")}</div>`;
+}
+
+/* ---------- actions bleues, toujours visibles ---------- */
+function actionPanel() {
+  const me = S.players[S.viewer], cards = me.played.filter(c => c.hasAction);
+  let ready = 0;
+  const rows = cards.map(c => {
+    const a = S.actions.findIndex(x => x.type === "card" && x.name === c.name);
+    if (a >= 0) ready++;
+    const i = zoomed.push(c) - 1;
+    const icons = c.action ? actionIcons(c.action) : SPECIAL_ICONS[c.name]?.() || "";
+    return `<div class="bluecard ${a >= 0 ? "ready" : ""}"><div class="bn"><a onclick="zoom(${i})">${esc(c.name)}</a>${c.resources != null ? `<small>● ${c.resources}</small>` : ""}</div>
+    <div class="bi">${icons}</div>${a >= 0 ? `<button class="primary" onclick="act(S.actions[${a}])">Utiliser</button>` : `<small>${c.used ? "✓ utilisée" : "indisponible"}</small>`}</div>`;
+  }).join("");
+  return `<div class="panel blue"><h3>Actions de ${esc(me.name)} <span class="count">${ready}</span></h3>${rows || "<small>Aucune carte action en jeu.</small>"}</div>`;
+}
+
+/* ---------- sauvegarde manuelle ---------- */
+function saveWindow() {
+  $("#overlay").innerHTML = `<div class="modal"><h2>Sauvegarder la partie</h2><div class="opts">
+  <input id="savename" maxlength="40" value="Partie génération ${S.generation}"><button class="primary" onclick="save()">Sauvegarder</button><button onclick="render()">Annuler</button></div></div>`;
+}
+async function save() {
+  const name = $("#savename").value;
+  const list = await (await fetch("/api/saves")).json();
+  if (list.some(s => s.name === name.trim()) && !confirm("Remplacer la sauvegarde « " + name + " » ?")) return;
+  const r = await fetch("/api/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})});
+  const data = await r.json();
+  if (!r.ok) return alert(data.error);
+  $("#overlay").innerHTML = `<div class="modal"><h2>Partie sauvegardée</h2><p>${esc(data.saved)}<br><small>${esc(data.folder)}</small></p><button class="primary" onclick="render()">Continuer</button></div>`;
+}
+let saves = [];
+async function loadWindow() {
+  saves = await (await fetch("/api/saves")).json();
+  const rows = saves.map((s, i) => `<button onclick="loadGame(${i})"><b>${esc(s.name)}</b><br><small>${esc(s.players.join(" / "))} · génération ${s.generation} · ${esc(s.date)}</small></button>`).join("");
+  $("#overlay").innerHTML = `<div class="modal"><h2>Charger une partie</h2><div class="opts">${rows || "<p>Aucune sauvegarde.</p>"}<button onclick="S ? render() : newGameScreen()">Annuler</button></div></div>`;
+}
+function loadGame(i) {
+  if (S && !S.over && !confirm("La partie en cours non sauvegardée sera perdue. Continuer ?")) return;
+  seen = -1; tab = "hand";
+  api("load", {name: saves[i].name});
+}
+
+/* ---------- plateau ---------- */
+const BONUS = {steel: "steel", titanium: "titanium", plants: "plants", card: null, heat: "heat"};
+function boardSVG() {
+  const d = S.decision, targets = d && d.kind === "space" ? d.options.map(o => o.space) : [];
+  const R = 34, W = R * Math.sqrt(3);
+  let s = `<svg id="board" viewBox="0 0 640 560"><defs>
+  <radialGradient id="planet"><stop offset=".75" stop-color="#a4462b"/><stop offset="1" stop-color="#4a1c18"/></radialGradient>
+  <radialGradient id="land" cx=".35" cy=".3"><stop stop-color="#e08a55"/><stop offset="1" stop-color="#ab5535"/></radialGradient>
+  <radialGradient id="sea" cx=".35" cy=".3"><stop stop-color="#6fc3f0"/><stop offset="1" stop-color="#1c5fa8"/></radialGradient></defs>
+  <circle cx="320" cy="280" r="272" fill="url(#planet)" stroke="#ff9a6055" stroke-width="10"/>`;
+  for (const c of S.cells) {
+    const x = 320 + (c.x - 8) * W / 2, y = 280 + (c.row - 4) * R * 1.5;
+    const pts = [...Array(6)].map((_, k) => { const a = Math.PI / 3 * k - Math.PI / 2; return `${x + (R - 1) * Math.cos(a)},${y + (R - 1) * Math.sin(a)}`; }).join(" ");
+    const fill = c.tile === "ocean" ? "url(#sea)" : c.tile === "greenery" ? "#3f8f45" : c.tile ? "#8f939c" : "url(#land)";
+    const target = targets.indexOf(c.id);
+    s += `<g ${target >= 0 ? `onclick="answer([${target}])" style="cursor:pointer"` : ""}><polygon class="cell ${target >= 0 ? "target" : ""}" points="${pts}" fill="${fill}"/>`;
+    if (!c.tile) {
+      if (c.kind === "ocean") s += `<polygon points="${pts}" fill="#2f9df0" opacity=".62"/><path d="M${x-13} ${y+17}q6-6 13 0t13 0" stroke="#bfe6ff" fill="none" stroke-width="2"/>`;
+      if (c.kind === "volcanic") s += `<path d="M${x-14} ${y+22}l10-13h8l10 13z" fill="#4a1c18"/><path d="M${x-3} ${y+9}l3-7 3 7z" fill="#ffb02e"/>`;
+      c.bonus.forEach((b, i) => {
+        const bx = x - c.bonus.length * 10 + i * 20, by = y - 14;
+        s += BONUS[b] ? RES[BONUS[b]][1].replace("<svg ", `<svg x="${bx}" y="${by}" width="20" height="20" `) : `<rect x="${bx+3}" y="${by+1}" width="13" height="18" rx="2" fill="#f3e9da" stroke="#553"/>`;
+      });
+      if (c.reserved) s += `<text x="${x}" y="${y+14}" text-anchor="middle" font-size="10" fill="#fff">Noctis</text>`;
+    } else if (c.tile === "ocean") s += `<path d="M${x-18} ${y-4}q9-8 18 0t18 0M${x-18} ${y+9}q9-8 18 0t18 0" stroke="#d6f0ff" fill="none" stroke-width="2.5"/>`;
+    else if (c.tile === "greenery") for (const [dx, dy] of [[-12, 6], [2, -8], [13, 9]]) s += `<path d="M${x+dx} ${y+dy+9}v-6" stroke="#4a2c14" stroke-width="3"/><path d="M${x+dx-9} ${y+dy+4}l9-16 9 16z" fill="#a8e063" stroke="#1f5d28"/>`;
+    else if (c.tile === "city" || c.tile === "capital") s += `<path d="M${x-21} ${y+14}a21 21 0 0142 0z" fill="#d9f1f7" stroke="#456" stroke-width="2"/><path d="M${x-12} ${y+13}v-13h8v13M${x} ${y+13}v-20h9v20" fill="#59606e"/>${c.tile === "capital" ? `<text x="${x}" y="${y-13}" text-anchor="middle" font-size="16">★</text>` : ""}`;
+    else s += `<path d="M${x} ${y-17}l15 9v17l-15 9-15-9v-17z" fill="#ffd34d" stroke="#6b4a10" stroke-width="2"/><title>${esc(c.card || "")}</title>`;
+    const owner = c.owner ?? c.claimed;
+    if (owner != null) s += `<circle cx="${x}" cy="${y+22}" r="7" fill="${owner < 0 ? "#ddd" : COLORS[owner]}" stroke="#1a0c0c" stroke-width="2"/>`;
+    s += "</g>";
+  }
+  return s + "</svg>";
+}
+
+/* ---------- panneaux ---------- */
+function gauge(label, value, pct, color) {
+  return `<div class="gauge">${label}<b>${value}</b><div class="bar"><i style="width:${pct}%;background:${color}"></i></div></div>`;
+}
+function playerHTML(p, i) {
+  const res = Object.entries(RES).map(([k, [name, icon]]) => `<div title="${name}">${icon}<b>${p.res[k]}</b><span class="prod" title="Production">${p.prod[k] >= 0 ? "+" : ""}${p.prod[k]}</span></div>`).join("");
+  const tags = Object.entries(p.tags).map(([t, n]) => `<span>${TAG[t]}${n}</span>`).join("");
+  const sc = Object.entries(p.score).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
+  return `<div class="panel player ${S.turn === i && !S.over ? "turn" : ""}" style="--pc:${COLORS[i]}">
+  <div class="name"><span>${esc(p.name)}${p.passed ? " (a passé)" : ""}</span><span class="tr">NT ${p.tr}</span></div>
+  <small>${esc(p.corp || "")} · ${p.handCount} en main · <span title="${esc(sc)}">score <b>${p.score.total}</b></span></small><div class="res">${res}</div><div class="tags">${tags}</div></div>`;
+}
+const findAction = (type, key, val) => S.actions.findIndex(a => a.type === type && (key === undefined || a[key] === val));
+const actButton = (i, label, right = "") => `<button ${i < 0 ? "disabled" : `onclick="act(S.actions[${i}])"`}><span>${label}</span><span>${right}</span></button>`;
+
+function render() {
+  if (!S) return newGameScreen();
+  zoomed = [];
+  const sideScroll = $("#side")?.scrollTop || 0;
+  const me = S.players[S.viewer];
+  const gains = {sell: {stock: {megacredits: 1}}, power: {production: {energy: 1}}, asteroid: {global: {temperature: 1}}, aquifer: {ocean: {}}, greenery: {greenery: {}}, city: {city: {}, production: {megacredits: 1}}};
+  const std = Object.entries(S.standards).map(([k, v]) => actButton(findAction("standard", "key", k), v.name, (k === "sell" ? item("<b>−</b>" + ICON.card) : item(resIcon("megacredits", v.cost))) + '<b class="arrow">➜</b>' + effects(gains[k]))).join("");
+  const conv = actButton(findAction("plants"), "Forêt", `<b>${me.plantCost}</b>${resIcon("plants")}<b class="arrow">➜</b>${ICON.greenery}`) + actButton(findAction("heat"), "Température", `<b>8</b>${resIcon("heat")}<b class="arrow">➜</b>${ICON.temperature}`);
+  const goals = (list, type, cost) => list.map((g, i) => {
+    const a = findAction(type, "index", i);
+    return `<div class="goal"><span class="gi">${goalIcon(g.counter)}</span><div class="gn">${esc(g.name)}<small>${esc(g.desc)}</small></div>${g.owner != null ? `<span class="dot" style="background:${COLORS[g.owner]}"></span>` : `<button ${a < 0 ? "disabled" : `onclick="act(S.actions[${a}])"`}>${cost} M€</button>`}</div>`;
+  }).join("");
+  const hand = S.hand.map((c, i) => {
+    const a = findAction("play", "index", i);
+    return cardHTML(c, a >= 0 ? "can" : "", a >= 0 ? `onclick="playCard(${a})"` : "");
+  }).join("") || "<p>Aucune carte en main.</p>";
+  const tableau = i => S.players[i].played.filter(c => !oneShot(c)).map(c => {
+    const a = i === S.viewer ? S.actions.findIndex(x => x.type === "card" && x.name === c.name) : -1;
+    return cardHTML(c, a >= 0 ? "can" : c.used ? "used" : "", a >= 0 ? `onclick="act(S.actions[${a}])" title="Utiliser l'action"` : "");
+  }).join("");
+  const tabs = [["hand", `Main (${S.hand.length})`], ...S.players.map((p, i) => ["p" + i, `Cartes jouées — ${esc(p.name)} (${p.played.length})`])];
+  const colonies = S.colonies.map(c => `${esc(c.name)} <span class="dot" style="background:${COLORS[c.owner]}"></span>`).join(" ");
+  const d = S.decision;
+  const oldLog = $("#log");
+  $("#app").innerHTML = `<header><span class="gen">Génération ${S.generation}${S.lastGeneration ? " / " + S.lastGeneration : ""}</span>
+  <span class="turnbadge" style="--pc:${COLORS[S.turn]}">${S.over ? "Partie terminée" : "Tour de " + esc(S.players[S.turn].name)}</span>
+  ${gauge("Température", S.temperature + " °C", (S.temperature + 30) / 38 * 100, "linear-gradient(90deg,#4aa3ff,#ff6a3d)")}
+  ${gauge("Oxygène", S.oxygen + " %", S.oxygen / 14 * 100, "#8fe08f")}
+  <span class="seas" title="Océans posés">${ICON.ocean}<b>${S.oceans}/9</b></span>
+  <span style="margin-left:auto"></span><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="loadWindow()">📂 Charger</button><button onclick="newGameScreen(true)">Nouvelle partie</button></header>
+  ${d && d.kind === "space" ? `<div class="banner">${esc(me.name)} — ${esc(d.title)} : cliquez une case entourée.</div>` : ""}
+  ${peek && d ? `<div class="banner">Choix en attente <button onclick="peek=false;renderOverlay()">Revenir au choix</button></div>` : ""}
+  <main><div class="col" id="side">${S.players.map(playerHTML).join("")}${actionPanel()}</div>
+  <div class="col"><div class="panel p-board">${boardSVG()}<div>${colonies ? "Hors de Mars : " + colonies : ""}</div></div>
+  <div class="actions"><b class="whose" style="color:${COLORS[S.turn]}">Au tour de ${esc(S.players[S.turn].name)}</b>${conv}${actButton(findAction("end"), "Finir mon tour")}${actButton(findAction("pass"), "<b>Passer (fin de génération)</b>")}</div>
+  <div class="panel p-cards"><div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" onclick="tab='${k}';render()">${l}</button>`).join("")}</div>
+  <div class="cards">${tab === "hand" ? hand : tableau(+tab[1])}</div>${reminder(S.players[tab === "hand" ? S.viewer : +tab[1]])}</div></div>
+  <div class="col"><div class="panel list p-std"><h3>Projets standards</h3>${std}</div>
+  ${S.solo ? "" : `<div class="panel p-goals"><h3>Jalons</h3>${goals(S.milestones, "milestone", 8)}</div><div class="panel p-goals"><h3>Récompenses</h3>${goals(S.awards, "award", S.awardCost)}</div>`}
+  <div class="panel p-log"><h3>Journal</h3><div id="log">${S.log.map(esc).join("<br>")}</div></div></div></main>`;
+  fitHeader();
+  $("#log").scrollTop = 1e9;
+  $("#side").scrollTop = sideScroll;
+  renderOverlay();
+}
+
+/* hauteur de la barre fixe, pour placer la colonne de gauche juste dessous */
+function fitHeader() {
+  const h = $("#app > header");
+  if (h) document.documentElement.style.setProperty("--hh", h.offsetHeight + "px");
+}
+addEventListener("resize", fitHeader);
+
+/* ---------- fenêtres ---------- */
+function renderOverlay() {
+  const o = $("#overlay"), d = S.decision;
+  if (veil) {
+    o.innerHTML = `<div class="modal" style="background:#140d12"><h2>Passez l'ordinateur à ${esc(S.players[S.viewer].name)}</h2></div>`;
+    o.style.background = "#140d12";
+    return;
+  }
+  o.style.background = "";
+  if (S.over) {
+    const rows = S.players.map((p, i) => `<p style="color:${COLORS[i]}"><b>${esc(p.name)} : ${p.score.total} points</b><br><small>${Object.entries(p.score).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ")}</small></p>`).join("");
+    let title = "Mars n'est pas terraformée : perdu.";
+    if (S.won) title = "Mars est terraformée : gagné !";
+    if (!S.solo) {
+      const key = p => p.score.total * 10000 + p.res.megacredits, best = Math.max(...S.players.map(key));
+      const first = S.players.filter(p => key(p) === best);
+      title = first.length > 1 ? "Égalité !" : `Victoire de ${esc(first[0].name)}`;
+    }
+    o.innerHTML = peek ? "" : `<div class="modal"><h2>${title}</h2>${rows}<button class="primary" onclick="newGameScreen(true)">Nouvelle partie</button> <button onclick="peek=true;renderOverlay()">Voir le plateau</button></div>`;
+    return;
+  }
+  if (!d || d.kind === "space" || peek) { o.innerHTML = ""; return; }
+  let body;
+  if (d.kind === "cards") {
+    const need = d.min === d.max ? `Choisissez ${d.min}` : `Choisissez de ${d.min} à ${d.max}`;
+    body = `<p>${need} — ${picks.length} sélectionnée(s)</p><div class="cards">${d.options.map((x, i) => cardHTML(x.card, "pick " + (picks.includes(i) ? "picked" : ""), `onclick="toggle(${i})"`)).join("")}</div>
+    ${d.refs?.length ? `<h3 class="sep">Vos cartes et options, pour vous aider à choisir</h3><div class="cards refs">${d.refs.map(c => cardHTML(c)).join("")}</div>` : ""}
+    <button class="primary" ${picks.length < d.min || picks.length > d.max ? "disabled" : ""} onclick="answer(picks)">Valider</button>`;
+  } else body = `<div class="opts">${d.options.map((x, i) => `<button onclick="answer([${i}])">${esc(x.label)}</button>`).join("")}</div>`;
+  const scroll = o.firstElementChild?.scrollTop || 0;
+  o.innerHTML = `<div class="modal"><h2 style="color:${COLORS[d.player]}">${esc(d.title)}</h2>${body} <button onclick="peek=true;render()">Voir le plateau</button></div>`;
+  o.firstElementChild.scrollTop = scroll;
+}
+function toggle(i) {
+  if (picks.includes(i)) picks = picks.filter(x => x !== i);
+  else if (S.decision.max === 1) picks = [i];
+  else if (picks.length < S.decision.max) picks.push(i);
+  renderOverlay();
+}
+
+let pay = null;
+function playCard(a) {
+  const action = S.actions[a];
+  if (!action.usable.length) return act(action);
+  pay = {a, amounts: Object.fromEntries(action.usable.map(r => [r, action.auto[r] || 0]))};
+  payWindow();
+}
+function payWindow() {
+  const action = S.actions[pay.a], card = S.hand[action.index], me = S.players[S.viewer];
+  let left = card.price;
+  for (const [r, n] of Object.entries(pay.amounts)) left -= n * (me.values[r] || 1);
+  left = Math.max(0, left);
+  const rows = action.usable.map(r => `<div class="step">${RES[r][1].replace("<svg ", '<svg width="22" height="22" ')} ${RES[r][0]} (${me.values[r] || 1} M€)
+    <button onclick="bump('${r}',-1)">−</button><b>${pay.amounts[r]}</b><button onclick="bump('${r}',1)">+</button></div>`).join("");
+  $("#overlay").innerHTML = `<div class="modal"><h2>${esc(card.name)} : ${card.price} M€</h2>${rows}<p>Reste à payer en M€ : <b>${left}</b> (vous avez ${me.res.megacredits})</p>
+  <button class="primary" ${left > me.res.megacredits ? "disabled" : ""} onclick="act({...S.actions[pay.a], payment: pay.amounts})">Jouer</button> <button onclick="renderOverlay()">Annuler</button></div>`;
+}
+function bump(r, n) {
+  pay.amounts[r] = Math.max(0, Math.min(S.players[S.viewer].res[r], pay.amounts[r] + n));
+  payWindow();
+}
+
+function newGameScreen(cancel) {
+  $("#overlay").style.background = "";
+  $("#overlay").innerHTML = `<div class="modal"><h2>Nouvelle partie</h2><div class="opts">
+  <select id="mode" onchange="modeChanged()">${[2, 3, 4, 5, 1].map(n => `<option value="${n}">${n === 1 ? "Solo" : n + " joueurs sur le même PC"}</option>`).join("")}</select>
+  <div id="names" class="opts">${[1, 2, 3, 4, 5].map(i => `<input id="n${i}" value="Joueur ${i}" maxlength="20" ${i > 2 ? "hidden" : ""}>`).join("")}</div>
+  <label><input type="checkbox" id="prelude" checked> Avec les préludes</label>
+  <label id="draftrow"><input type="checkbox" id="draft"> Draft des cartes (début et chaque génération)</label>
+  <button class="primary" onclick="start()">Commencer</button><button onclick="loadWindow()">📂 Charger une partie</button>${cancel ? '<button onclick="render()">Annuler</button>' : ""}</div></div>`;
+}
+function modeChanged() {
+  const n = +$("#mode").value;
+  for (let i = 1; i <= 5; i++) $("#n" + i).hidden = i > n;
+  $("#draftrow").style.display = n > 1 ? "" : "none";
+}
+function start() {
+  const names = [1, 2, 3, 4, 5].slice(0, +$("#mode").value).map(i => $("#n" + i).value);
+  seen = null; veil = false; clearTimeout(veilTimer); tab = "hand";
+  api("new", {names, prelude: $("#prelude").checked, draft: names.length > 1 && $("#draft").checked});
+}
+$("#zoom").onclick = () => zoom();
+if (!window.MOBILE) api("state");

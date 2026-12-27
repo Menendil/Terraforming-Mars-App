@@ -1,0 +1,61 @@
+{
+  "milestones": [
+    {
+      "name": "Terraformeur",
+      "desc": "NT 35 ou plus",
+      "counter": "tr",
+      "min": 35
+    },
+    {
+      "name": "Maire",
+      "desc": "3 villes",
+      "counter": "cities",
+      "min": 3
+    },
+    {
+      "name": "Jardinier",
+      "desc": "3 forêts",
+      "counter": "greeneries",
+      "min": 3
+    },
+    {
+      "name": "Bâtisseur",
+      "desc": "8 badges bâtiment",
+      "counter": "tag:building",
+      "min": 8
+    },
+    {
+      "name": "Planificateur",
+      "desc": "16 cartes en main",
+      "counter": "hand",
+      "min": 16
+    }
+  ],
+  "awards": [
+    {
+      "name": "Propriétaire",
+      "desc": "Le plus de tuiles",
+      "counter": "tiles"
+    },
+    {
+      "name": "Banquier",
+      "desc": "La plus grosse production de M€",
+      "counter": "production:megacredits"
+    },
+    {
+      "name": "Scientifique",
+      "desc": "Le plus de badges science",
+      "counter": "tag:science"
+    },
+    {
+      "name": "Thermicien",
+      "desc": "Le plus de chaleur",
+      "counter": "resource:heat"
+    },
+    {
+      "name": "Mineur",
+      "desc": "Le plus d'acier et de titane",
+      "counter": "resource:steel+titanium"
+    }
+  ]
+}

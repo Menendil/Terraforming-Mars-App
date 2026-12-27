@@ -1,0 +1,109 @@
+"""Serveur local : python server.py  puis ouvrir http://localhost:8000"""
+import json
+import random
+import re
+import sys
+import time
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from view import new_game, replay, state
+
+WEB = Path(__file__).parent / "web"
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+LOCK = threading.Lock()
+GAME = None
+META, HISTORY = {}, []
+SAVES = Path.home() / "mars_saves"  # hors du dossier du jeu : survit aux mises à jour
+
+
+def save_path(name):
+    name = re.sub(r"[^\w \-]", "", str(name)).strip()[:40] or "partie"
+    return SAVES / f"{name}.json"
+
+
+def save_list():
+    out = []
+    for f in sorted(SAVES.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            out.append({"name": f.stem, "date": data["date"], "generation": data["generation"],
+                        "players": data["meta"]["names"]})
+        except (OSError, ValueError, KeyError):
+            continue
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, body, kind="application/json", code=200):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path == "/api/saves":
+            return self.send(save_list())
+        if self.path == "/api/state":
+            with LOCK:
+                return self.send(state(GAME) if GAME else {"none": True})
+        name = "index.html" if self.path == "/" else self.path.lstrip("/")
+        if name in ("index.html", "app.js", "style.css"):
+            return self.send((WEB / name).read_bytes(), TYPES[Path(name).suffix])
+        self.send({"error": "introuvable"}, code=404)
+
+    def do_POST(self):
+        global GAME, META, HISTORY
+        # refuse les requêtes venant d'un autre site ouvert dans le navigateur
+        if self.headers.get("Content-Type") != "application/json":
+            return self.send({"error": "format refusé"}, code=400)
+        with LOCK:
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                if self.path == "/api/new":
+                    names = [str(n)[:20] or f"Joueur {i + 1}" for i, n in enumerate(body["names"])][:5]
+                    META = {"seed": random.randrange(2 ** 31), "names": names,
+                            "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft"))}
+                    GAME, HISTORY = new_game(META), []
+                elif self.path == "/api/load":
+                    data = json.loads(save_path(body["name"]).read_text(encoding="utf-8"))
+                    GAME = replay(data)
+                    META, HISTORY = data["meta"], data["history"]
+                elif GAME is None:
+                    raise ValueError("Aucune partie en cours")
+                elif self.path == "/api/answer":
+                    GAME.answer(body["picks"])
+                    HISTORY.append(["answer", body["picks"]])
+                elif self.path == "/api/act":
+                    GAME.act(body["action"])
+                    HISTORY.append(["act", body["action"]])
+                elif self.path == "/api/save":
+                    SAVES.mkdir(parents=True, exist_ok=True)
+                    path = save_path(body["name"])
+                    path.write_text(json.dumps({"date": time.strftime("%d/%m/%Y %H:%M"),
+                                                "generation": GAME.generation, "meta": META,
+                                                "history": HISTORY}), encoding="utf-8")
+                    return self.send({"saved": path.stem, "folder": str(SAVES)})
+                else:
+                    return self.send({"error": "introuvable"}, code=404)
+                self.send(state(GAME))
+            except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError) as e:
+                self.send({"error": str(e)}, code=400)
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    url = f"http://localhost:{port}"
+    print(f"Ouvrez {url}  (Ctrl+C pour arrêter)")
+    if "--no-browser" not in sys.argv:
+        webbrowser.open(url)
+    server.serve_forever()
