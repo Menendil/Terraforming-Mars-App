@@ -1,12 +1,25 @@
 """Ce que l'interface reçoit, et le rejeu d'une sauvegarde."""
 import texts
-from engine import AWARD_COSTS, STANDARDS, Game, load
+from engine import AWARD_COSTS, COLONIES, FR, MECHANICS, STANDARDS, Game, load, special_actions
+
+
+PALETTE = 20  # nombre de couleurs proposées (voir PALETTE dans app.js)
+
+
+def check_colors(colors, count):
+    """Une couleur différente par joueur ; à défaut, les premières de la palette."""
+    if colors is None:
+        return list(range(count))
+    if (not isinstance(colors, list) or len(colors) != count or len(set(colors)) != count
+            or any(type(c) is not int or not 0 <= c < PALETTE for c in colors)):
+        raise ValueError("Chaque joueur doit avoir sa propre couleur")
+    return colors
 
 
 def new_game(meta):
     return Game(meta["names"], seed=meta["seed"], prelude=meta["prelude"], draft=meta["draft"],
                 parallel=meta.get("parallel", False), banned=meta.get("banned", ()),
-                map=meta.get("map", "Tharsis"), goals=meta.get("goals", "map"))
+                map=meta.get("map", "Tharsis"), goals=meta.get("goals", "map"), ext=meta.get("ext"))
 
 
 def replay(data):
@@ -35,7 +48,7 @@ def answer(game, picks, then=None, seat=None):
     return [["answer", m if seat is None else [m, seat]] for m in moves]
 
 
-def card_view(g, card, p=None):
+def card_view(g, card, p=None, once=True):
     out = {"name": card["name"], "type": card["type"], "tags": card.get("tags", []),
            "cost": card.get("cost"), "text": texts.card_text(card),
            "req": texts.requirement_text(card), "vp": texts.points_text(card),
@@ -44,14 +57,11 @@ def card_view(g, card, p=None):
         out[k] = card.get(k)
     if p:
         if card.get("cost") is not None:
-            out["price"] = g.cost(p, card)
+            out["price"] = g.cost(p, card, once)
         if card.get("resourceType"):
             out["resources"] = p.card_resources(card)
             out["resourceType"] = card["resourceType"]
-        out["hasAction"] = "action" in card or card["name"] in ("Extreme-Cold Fungus", "Search For Life",
-                                                              "Power Infrastructure",
-                                                              "United Nations Mars Initiative",
-                                                              "Robinson Industries")
+        out["hasAction"] = "action" in card or card["name"] in special_actions()
         out["used"] = card["name"] in p.used
         out["points"] = g.card_points(p, card)
         out["victoryPoints"] = card.get("victoryPoints")
@@ -68,7 +78,7 @@ def state(g, seat=None):
         options = []
         for o in d.options:
             if "card" in o:
-                options.append({"card": card_view(g, o["card"], d.player)})
+                options.append({"card": card_view(g, o["card"], d.player, once=o["card"] in d.player.hand)})
             elif "space" in o:
                 options.append({"space": o["space"]})
             else:
@@ -79,7 +89,7 @@ def state(g, seat=None):
                     "then": None if following is None else {
                         "min": following.min, "max": following.max,
                         "options": [{"card": card_view(g, o["card"], d.player)} for o in following.options]},
-                    "refs": [card_view(g, c, d.player) for c in d.extra.get("refs", [])]}
+                    "refs": [card_view(g, c, d.player, once=False) for c in d.extra.get("refs", [])]}
     actions = g.turn_actions() if viewer.index == g.active else []
     for a in actions:
         if a["type"] == "play":
@@ -88,8 +98,12 @@ def state(g, seat=None):
             usable = {"steel": "building" in tags, "titanium": "space" in tags,
                       "heat": viewer.has("Helion")}
             reserve = 5 if card["name"] == "Local Heat Trapping" else 0
-            a["auto"] = g.payment(viewer, g.cost(viewer, card), usable["steel"], usable["titanium"], reserve)
-            a["usable"] = [k for k, v in usable.items() if v and viewer.res[k] > 0]
+            a["auto"] = g.card_payment(viewer, card)
+            a["rates"] = {k: [FR[k].capitalize(), g.values(viewer).get(k, 1), viewer.res[k] - (reserve if k == "heat" else 0)]
+                          for k, v in usable.items() if v}
+            for k, (value, n) in g.substitutes(viewer, card).items():
+                a["rates"][k] = [FR[k].capitalize() if k in FR else f"Ressources de {k}", value, n]
+            a["usable"] = [k for k, r in a["rates"].items() if r[2] > 0]
     players = []
     for p in g.players:
         players.append({
@@ -98,27 +112,43 @@ def state(g, seat=None):
             "corpCard": card_view(g, p.corp, p) if p.corp else None, "corp": p.corp["name"] if p.corp else None,
             "played": [card_view(g, c, p) for c in p.played],
             "tags": {t: p.tags(t) for t in texts.TAGS if p.tags(t)},
-            "score": g.score(p), "plantCost": g.plant_cost(p)})
+            "score": g.score(p), "plantCost": g.plant_cost(p),
+            "fleets": p.fleets - p.trades, "floaters": g.floaters(p)})
     return {
         "solo": g.solo, "generation": g.generation, "lastGeneration": g.last_generation,
         "temperature": g.temperature, "oxygen": g.oxygen, "oceans": g.oceans,
+        "venus": g.venus if g.with_venus else None,
+        "colonyTiles": [dict(t, trade=COLONIES[t["name"]]["trade"], owner=COLONIES[t["name"]]["owner"],
+                             buildText=COLONIES[t["name"]]["buildText"], resource=COLONIES[t["name"]].get("resource"))
+                        for t in g.colony_tiles],
+        "tradeCosts": g.trade_costs(viewer) if g.with_colonies else {},
         "active": g.active, "viewer": viewer.index, "turn": turn.index, "over": g.over, "stage": g.stage,
         "won": g.over and g.solo and g.terraformed(),
         "players": players, "hand": [card_view(g, c, viewer) for c in viewer.hand],
         "cells": [{k: c.get(k) for k in ("id", "row", "x", "kind", "bonus", "tile", "owner",
-                                         "claimed", "reserved", "card")} for c in g.cells.values()],
+                                         "claimed", "reserved", "card", "nomads", "cathedral")} for c in g.cells.values()],
         "colonies": g.colonies,
         "milestones": [dict(m, owner=g.claimed.get(i)) for i, m in enumerate(g.milestones)],
         "awards": [dict(a, owner=g.funded.get(i)) for i, a in enumerate(g.awards)],
         "awardCost": AWARD_COSTS[min(len(g.funded), 2)],
-        "standards": {k: {"name": n, "cost": g.standard_cost(viewer, k)} for k, (n, _) in STANDARDS.items()},
+        "standards": {k: {"name": n, "cost": g.standard_cost(viewer, k)} for k, (n, _) in STANDARDS.items()
+                      if g.has_standard(k)},
         "decision": decision, "actions": actions, "stats": g.stats if g.over else None, "log": g.log[-120:], "map": g.board["name"]}
 
 
 def catalog():
     """Ce qu'on peut choisir avant la partie : cartes à bannir, jalons et récompenses."""
     goals = load("objectifs")
-    return {"goals": goals, "cards": [{"name": c["name"], "kind": kind, "type": c["type"], "tags": c.get("tags", []), "cost": c.get("cost"),
-             "text": texts.card_text(c)}
-            for kind, file in (("corporations", "corporations"), ("preludes", "preludes"), ("cartes", "cartes"))
+    sizes = {}
+    for c in load("extensions"):
+        needs = c.get("needs", [])
+        size = sizes.setdefault(c["set"], {"cards": 0, "rules": 0, "needs": {}})
+        size["rules" if c["set"] in MECHANICS and needs else "cards"] += 1
+        if c["set"] not in MECHANICS:
+            key = "+".join(needs)
+            size["needs"][key] = size["needs"].get(key, 0) + 1
+    return {"goals": goals, "extensions": sizes, "cards": [{"name": c["name"], "kind": kind, "type": c["type"], "tags": c.get("tags", []), "cost": c.get("cost"),
+             "text": texts.card_text(c), "set": c.get("set")}
+            for kind, file in (("corporations", "corporations"), ("preludes", "preludes"), ("cartes", "cartes"),
+                               ("cartes", "extensions"))
             for c in sorted(load(file), key=lambda c: c["name"])]}

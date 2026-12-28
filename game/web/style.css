@@ -202,3 +202,27 @@ main{display:grid;grid-template-columns:290px minmax(380px,1fr) 280px;align-item
 .curves polyline{fill:none;stroke-width:2;stroke-linejoin:round}.curves circle{stroke:var(--panel);stroke-width:2}
 .reading{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;margin:6px 0 10px}.reading>b{width:100%}
 .alldata{margin-bottom:12px}.alldata summary{cursor:pointer;color:var(--muted);padding:6px}
+
+/* palette de couleurs */
+#palette{position:fixed;inset:0;background:#0b0508d9;display:flex;align-items:center;justify-content:center;z-index:30;padding:20px}
+.swatches{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:12px}
+.swatches button{aspect-ratio:1;border-radius:50%;border:3px solid #0006;color:#1c0d0d;font-weight:900;font-size:18px;padding:0}
+.swatches button.on{border-color:#fff}
+.swatch{width:34px;height:34px;flex:none;border-radius:50%;border:2px solid #fff8;padding:0!important;display:inline-flex;align-items:center;justify-content:center;font-size:15px}
+.namerow{display:flex;gap:8px;align-items:center}.namerow input{flex:1;min-width:0}
+/* prix en réduction */
+.deal{display:flex;justify-content:center;align-items:center;gap:7px;margin:3px 7px 0;padding:2px 6px;border-radius:7px;background:#1f6b35;color:#fff;font-size:12px;font-weight:700}
+.deal s{opacity:.8}.deal span{color:#c9ffb8}.deal b{background:#fff;color:#14421f;border-radius:6px;padding:0 6px;font-size:13px}
+.modal>.deal{width:max-content;margin:0 auto 8px;font-size:15px;padding:4px 10px}.modal>.deal b{font-size:16px}
+/* extensions */
+.exts{display:flex;flex-direction:column;gap:7px;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:left}
+.exts small{color:var(--muted)}.exts .hint{color:#ffb27a}.exts .pickrow span{flex:1}.exts select{max-width:62%}
+/* colonies */
+.colonies{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.colony{background:#2e202c;border:1px solid var(--line);border-radius:10px;padding:7px 9px}.colony.off{opacity:.5}
+.colony .ch{display:flex;align-items:center;gap:6px;min-height:30px}.colony .ch button,.colony .visit{margin-left:auto;padding:4px 10px;font-size:12px}
+.colony small{color:var(--muted);display:flex;flex-wrap:wrap;gap:3px;align-items:center}.colony small .ic{width:15px;height:15px}
+.track{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:5px 0}
+.track span{position:relative;height:32px;border-radius:6px;background:#140d12;display:flex;align-items:center;justify-content:center;font-weight:700}
+.track span.on{outline:3px solid #fff;background:var(--accent);color:#22110a}.track .prod{padding:1px;border-width:1px}.track .ic{width:16px;height:16px}
+.track i{position:absolute;bottom:2px;right:2px;width:9px;height:9px;border-radius:50%;border:1px dashed #fff8}

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import engine
-from view import answer, catalog, new_game, replay, state
+from view import PALETTE, answer, catalog, check_colors, new_game, replay, state
 
 LOCAL = "local"
 MAX_PLAYERS = 5
@@ -19,7 +19,7 @@ MAX_PLAYERS = 5
 class Host:
     def __init__(self, saves_dir):
         self.saves = Path(saves_dir)
-        # connexion -> {id, names, seat}, dans l'ordre d'arrivée. Mode hybride : plusieurs noms sur un téléphone.
+        # connexion -> {id, names, colors, seat}, dans l'ordre d'arrivée. Mode hybride : plusieurs noms sur un téléphone.
         self.members = {}  # seat : la place affichée en ce moment sur ce téléphone
         self.seats = []    # pendant la partie : {id, name, moves}
         self.game, self.meta, self.history = None, {}, []
@@ -52,10 +52,13 @@ class Host:
     def all_names(self):
         return [n for m in self.members.values() for n in m["names"]]
 
+    def all_colors(self):
+        return [c for m in self.members.values() for c in m["colors"]]
+
     def lobby(self):
         first = 0
         for conn, m in self.members.items():
-            self.send(conn, "lobby", players=self.all_names(), host=conn == LOCAL,
+            self.send(conn, "lobby", players=self.all_names(), colors=self.all_colors(), host=conn == LOCAL,
                       mine=list(range(first, first + len(m["names"]))),
                       phones=[len(x["names"]) for x in self.members.values()])
             first += len(m["names"])
@@ -72,7 +75,8 @@ class Host:
         pending = [d.player.name for d in self.game.queue if isinstance(d, engine.Decision)]
         data = state(self.game, seat)
         data.update(move=self.seats[seat]["moves"], host=conn == LOCAL, offline=offline,
-                    waiting=list(dict.fromkeys(pending)), mine=self.seats_of(conn))
+                    waiting=list(dict.fromkeys(pending)), mine=self.seats_of(conn),
+                    colors=check_colors(self.meta.get("colors"), len(self.seats)))
         self.send(conn, "state", data=data)
 
     # ---------------------------------------------------------------- réception
@@ -120,9 +124,12 @@ class Host:
                 for s in self.seats:  # mode hybride : le nouveau téléphone reprend tous ceux de l'ancien
                     if s["id"] == lost:
                         s["id"] = uid
-            self.members[conn] = {"id": uid, "names": [s["name"] for s in self.seats if s["id"] == uid]}
+            colors = check_colors(self.meta.get("colors"), len(self.seats))
+            mine = [i for i, s in enumerate(self.seats) if s["id"] == uid]
+            self.members[conn] = {"id": uid, "names": [self.seats[i]["name"] for i in mine],
+                                  "colors": [colors[i] for i in mine]}
             return self.broadcast()
-        self.members.setdefault(conn, {"names": []})["id"] = uid
+        self.members.setdefault(conn, {"names": [], "colors": []})["id"] = uid
         try:
             self.set_names(conn, [name] + self.members[conn]["names"][1:])
         except ValueError:
@@ -143,7 +150,12 @@ class Host:
             while name.lower() in {x.lower() for x in others + out}:
                 name, n = f"{base[:18]} {n}", n + 1
             out.append(name)
-        self.members[conn]["names"] = out
+        member = self.members[conn]
+        kept = dict(zip(member["names"], member["colors"]))  # chacun garde la couleur qu'il a choisie
+        member["names"], member["colors"] = out, [kept.get(n) for n in out]
+        for i, c in enumerate(member["colors"]):
+            if c is None:
+                member["colors"][i] = next(k for k in range(PALETTE) if k not in self.all_colors())
 
     def request(self, conn, path, body):
         if path in ("new", "load", "save", "saves", "quit", "catalog") and conn != LOCAL:
@@ -158,9 +170,20 @@ class Host:
                 raise ValueError("Il faut au moins un joueur")
             self.set_names(conn, names)
             self.lobby()
+        elif path == "color":
+            index, color = body["index"], body["color"]
+            colors = self.members[conn]["colors"]
+            if self.game or type(index) is not int or not 0 <= index < len(colors):
+                raise ValueError("Impossible de changer cette couleur")
+            if color != colors[index]:
+                if type(color) is not int or not 0 <= color < PALETTE or color in self.all_colors():
+                    raise ValueError("Cette couleur est déjà prise")
+                colors[index] = color
+            self.lobby()
         elif path == "new":
             names = self.all_names()
             self.meta = {"seed": random.randrange(2 ** 31), "names": names, "parallel": True,
+                         "colors": self.all_colors(), "ext": body.get("ext") or {},
                          "prelude": bool(body.get("prelude", True)),
                          "draft": bool(body.get("draft")) and len(names) > 1,
                          "banned": [str(n) for n in body.get("banned", [])],

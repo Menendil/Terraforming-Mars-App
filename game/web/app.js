@@ -3,6 +3,26 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const COLORS = [0, 1, 2, 3, 4].map(i => `var(--p${i})`);
 
+/* ---------- couleurs des joueurs : --p0 à --p4 suivent la palette ---------- */
+const PALETTE = [["Rouge", "#e8495a"], ["Jaune", "#f4c542"], ["Bleu ciel", "#4fc3f7"], ["Vert", "#7fd36b"], ["Violet", "#c58cff"],
+  ["Orange", "#ff8a3c"], ["Rose", "#ffa3d1"], ["Blanc", "#ffffff"], ["Turquoise", "#2ec4b0"], ["Bleu", "#5b8dff"],
+  ["Citron vert", "#c3f03c"], ["Caramel", "#c98f55"], ["Fuchsia", "#ff4fd0"], ["Gris", "#a9b4c2"], ["Émeraude", "#23a866"],
+  ["Pêche", "#ffc2a8"], ["Menthe", "#a5f2d8"], ["Indigo", "#8f7bff"], ["Sable", "#e6dca0"], ["Brique", "#c4603c"]];
+function useColors(list) {
+  list.forEach((c, i) => document.documentElement.style.setProperty("--p" + i, PALETTE[c][1]));
+}
+/* Fenêtre de choix : une couleur déjà prise par un autre n'est pas proposée. */
+function pickColor(name, current, taken, done) {
+  const box = Object.assign(document.createElement("div"), {id: "palette"});
+  box.innerHTML = `<div class="ask"><h2>Couleur de ${esc(name)}</h2><div class="swatches">${PALETTE.map(([label, hex], i) => `<button data-c="${i}" title="${label}" aria-label="${label}" style="background:${hex}" class="${i === current ? "on" : ""}" ${taken.includes(i) && i !== current ? "disabled" : ""}>${i === current ? "✓" : taken.includes(i) ? "✕" : ""}</button>`).join("")}</div>
+    <div class="askbuttons"><button data-close="1">Fermer</button></div></div>`;
+  box.onclick = e => {
+    if (e.target === box || e.target.dataset.close) return box.remove();
+    if (e.target.dataset.c && !e.target.disabled) { box.remove(); done(+e.target.dataset.c); }
+  };
+  document.body.append(box);
+}
+
 async function api(path, body) {
   const r = await fetch("/api/" + path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
   const data = await r.json();
@@ -10,6 +30,7 @@ async function api(path, body) {
   if (path === "new" || path === "load") forgetFeed();
   const prev = S;
   S = data.none ? null : data;
+  if (S) useColors(S.colors);
   picks = []; picks2 = []; peek = false;
   // En partie à deux, on cache l'écran quand la main change de joueur.
   if (S && !S.solo && !S.over) { if (seen !== null && seen !== S.viewer) { veil = true; tab = "hand"; clearTimeout(veilTimer); veilTimer = setTimeout(() => { veil = false; renderOverlay(); }, 1000); } seen = S.viewer; }
@@ -35,7 +56,7 @@ function confirmBox(title, text = "", ok = "Confirmer", no = "Annuler", icon = "
 }
 const alertBox = text => confirmBox(text, "", "OK", "", "ℹ️");
 
-const act = async ({auto, usable, ...action}) => {
+const act = async ({auto, usable, rates, ...action}) => {
   // Passer et finir son tour sont définitifs : on demande confirmation.
   if (action.type === "pass" && !await confirmBox("Passer pour cette génération ?", "Vous ne jouerez plus avant la génération suivante.", "Passer", "Continuer à jouer", "⏭️")) return;
   if (action.type === "end" && !await confirmBox("Finir votre tour ?", "La main passe au joueur suivant.", "Finir mon tour", "Annuler", "✋")) return;
@@ -57,6 +78,7 @@ const TAG = {
   animal: badge("#2f7f7a", '<circle cx="7" cy="10" r="2.2" fill="#fff"/><circle cx="12" cy="7" r="2.2" fill="#fff"/><circle cx="17" cy="10" r="2.2" fill="#fff"/><path d="M7 17c0-7 10-7 10 0-2 2-3 0-5 0s-3 2-5 0z" fill="#fff"/>'),
   city: badge("#76808c", '<path d="M5 19v-8h4V6h6v7h4v6z" fill="#fff"/>'),
   wild: badge("#666", '<text x="12" y="17" text-anchor="middle" font-size="14" fill="#fff" font-weight="bold">?</text>'),
+  venus: badge("#3aa5c9", '<circle cx="12" cy="9" r="4.5" fill="none" stroke="#fff" stroke-width="2.400"/><path d="M12 13.500V21M8.500 17.500h7" stroke="#fff" stroke-width="2.400"/>'),
   event: badge("#d3503c", '<path d="M12 4l2 5 6-1-4 4 4 5-6-1-2 5-2-5-6 1 4-5-4-4 6 1z" fill="#ffe9b0"/>')
 };
 const RES = {
@@ -74,7 +96,7 @@ function art(c) {
   let h = 0; for (const ch of c.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const r = n => (h = (h * 1103515245 + 12345) >>> 0) % n;
   const main = c.tags[0] || (c.type === "event" ? "event" : "building");
-  const sky = {space:["#0b1030","#3a2a66"], jovian:["#120f2a","#6b3a2a"], science:["#1d2150","#4b7bb0"], plant:["#7fc7d9","#e6f2b8"], animal:["#86c5e8","#f4e7b5"], microbe:["#12352c","#4f9a5a"], power:["#2a1244","#b0508a"], earth:["#071a3a","#1f5a96"], city:["#f29a63","#5a2d4e"], building:["#f4b183","#9b4a3a"], wild:["#333","#777"], event:["#3a0d10","#e2662f"]}[main];
+  const sky = {space:["#0b1030","#3a2a66"], jovian:["#120f2a","#6b3a2a"], science:["#1d2150","#4b7bb0"], plant:["#7fc7d9","#e6f2b8"], animal:["#86c5e8","#f4e7b5"], microbe:["#12352c","#4f9a5a"], power:["#2a1244","#b0508a"], earth:["#071a3a","#1f5a96"], city:["#f29a63","#5a2d4e"], venus:["#5ab7d6","#f1d27a"], building:["#f4b183","#9b4a3a"], wild:["#333","#777"], event:["#3a0d10","#e2662f"]}[main];
   const id = "g" + h.toString(36) + "-" + ++artSeq;
   let s = `<svg class="art" viewBox="0 0 170 74" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient></defs><rect width="170" height="74" fill="url(#${id})"/>`;
   if (["space","jovian","earth","science","power","event"].includes(main)) for (let i = 0; i < 16; i++) s += `<circle cx="${r(170)}" cy="${r(45)}" r="${1 + r(2) / 2}" fill="#fff" opacity=".7"/>`;
@@ -89,6 +111,7 @@ function art(c) {
   else if (main === "plant") { s += ground("#4f8a3a"); for (let i = 0; i < 6; i++) { const tx = 10 + i * 28 + r(14), th = 16 + r(24); s += `<path d="M${tx} 66v-${th/2}" stroke="#6b4226" stroke-width="3"/><path d="M${tx-10} ${66-th/2}L${tx} ${56-th}L${tx+10} ${66-th/2}z" fill="${["#2f7d3c","#3f9b4f","#6cb648"][r(3)]}"/>`; } }
   else if (main === "animal") s += ground("#8aaa4a") + `<g transform="translate(${x} 44)" fill="#5a3a2a"><ellipse rx="20" ry="11"/><circle cx="19" cy="-10" r="8"/><path d="M15-17l-1-9 7 6zM-14 6v16h5V8zM8 8v14h5V6zM-19-3q-14-6-11-14 6 8 14 8z"/><circle cx="22" cy="-11" r="1.6" fill="#fff"/></g>`;
   else if (main === "microbe") for (let i = 0; i < 7; i++) { const cx = 15 + r(140), cy = 10 + r(54), rr = 6 + r(12); s += `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="#b7ef7a" opacity=".55" stroke="#eaffc4"/><circle cx="${cx+2}" cy="${cy-2}" r="${rr/3}" fill="#3d7a35"/>`; }
+  else if (main === "venus") s += `<ellipse cx="${x}" cy="26" rx="26" ry="14" fill="#f6ead0" stroke="#a9843f" stroke-width="2"/><path d="M${x-12} 38l4 10h16l4-10" fill="#7b8696"/>` + [0, 1, 2].map(i => `<ellipse cx="${20 + i * 60 + r(20)}" cy="${56 + r(12)}" rx="34" ry="8" fill="#fff" opacity=".55"/>`).join("");
   else s += ground("#5a1f1a") + `<path d="M${x+55} 0L${x} 46l10 6z" fill="#ffd27a" opacity=".8"/><path d="M${x-22} 56l12-8-3-14 12 9 9-15 3 17 15-6-8 14 14 8z" fill="#ffb02e"/><circle cx="${x}" cy="50" r="8" fill="#fff0c0"/>`;
   return s + "</svg>";
 }
@@ -99,6 +122,11 @@ const hex = (fill, inner) => svg(`<path d="M12 1l10 5.5v11L12 23 2 17.500v-11z" 
 const ICON = {
   temperature: svg('<path d="M9 4a3 3 0 016 0v9a6 6 0 11-6 0z" fill="#fff" stroke="#5a3a2a" stroke-width="1.500"/><circle cx="12" cy="17" r="3.500" fill="#e0452f"/><path d="M12 17V7" stroke="#e0452f" stroke-width="2.500"/>'),
   oxygen: svg('<circle cx="12" cy="12" r="11" fill="#d7f0f5" stroke="#3f8f9f" stroke-width="1.500"/><text x="12" y="16" text-anchor="middle" font-size="11" font-weight="800" fill="#1d5560">O₂</text>'),
+  venus: TAG.venus.replace("<svg ", '<svg class="ic" '),
+  floater: svg('<ellipse cx="12" cy="9" rx="10" ry="6" fill="#f3d27a" stroke="#8a6210" stroke-width="1.500"/><path d="M8 15l1 5h6l1-5" fill="#7b8696"/>'),
+  asteroid: svg('<path d="M4 9l5-6 8 2 4 7-4 8-9 1-5-6z" fill="#8d8078" stroke="#4b423d" stroke-width="1.500"/><circle cx="10" cy="10" r="2" fill="#5f554f"/><circle cx="15" cy="15" r="1.500" fill="#5f554f"/>'),
+  colony: svg('<rect x="3" y="3" width="18" height="18" rx="4" fill="#e9dccb" stroke="#5a3a2a" stroke-width="1.500"/><path d="M6 17a6 6 0 0112 0z" fill="#3577c9"/>'),
+  fleet: svg('<path d="M12 2c4 4 4 10 2 14h-4C8 12 8 6 12 2zM8 13l-4 6 6-2M16 13l4 6-6-2" fill="#d9e2ee" stroke="#4a5568"/>'),
   ocean: hex("#2f86d6", '<path d="M5 10q3.500-4 7 0t7 0M5 16q3.500-4 7 0t7 0" stroke="#fff" fill="none" stroke-width="2"/>'),
   greenery: hex("#3f9b4f", '<path d="M12 4l6 9h-4v2l4 4H6l4-4v-2H6z" fill="#d8f5a2"/>'),
   city: hex("#8f939c", '<path d="M6 18v-7h4V6h5v7h3v5z" fill="#fff"/>'),
@@ -124,10 +152,13 @@ function amount(res, v) {
     return item(sign + (res === "megacredits" ? resIcon(res, n) : many(resIcon(res), n)));
   }
   let per = tagIcon("event");
-  if (v.tag) per = tagIcon(v.tag);
-  if (v.cities) per = ICON.city;
+  if (v.tag && TAG[v.tag]) per = tagIcon(v.tag);
+  if (Array.isArray(v.tag)) per = v.tag.filter(t => TAG[t]).map(tagIcon).join("");
+  if (v.cities) per = (v.tag ? per : "") + ICON.city;
+  if (v.colonies) per = (v.tag || v.cities ? per : "") + ICON.colony;
+  if (v.floaters) per = ICON.floater;
   const red = v.others || v.cities || v.all;
-  return item(`${res === "megacredits" ? resIcon(res, 1) : resIcon(res)}<b>/</b>${v.per > 1 ? `<b>${v.per}</b>` : ""}<span class="${red ? "any" : ""}">${per}</span>`);
+  return item(`${res === "megacredits" ? resIcon(res, v.each || 1) : resIcon(res)}<b>/</b>${v.per > 1 ? `<b>${v.per}</b>` : ""}<span class="${red ? "any" : ""}">${per}</span>`);
 }
 
 function effects(b) {
@@ -139,16 +170,22 @@ function effects(b) {
   if (d) out += prodBox(item(`<b>−</b><span class="any" title="N'importe quel joueur">${many(resIcon(d.type), d.count)}</span>`));
   out += list(b.stock);
   for (const [name, n] of Object.entries(b.global || {})) out += item(many(ICON[name], n));
+  const col = b.colonies || {};
+  if (col.buildColony) out += item(ICON.colony);
+  if (col.addTradeFleet) out += item("<b>+</b>" + ICON.fleet);
+  if (col.tradeOffset) out += item(ICON.fleet + `<b>: +${col.tradeOffset}</b>`);
+  if (col.tradeDiscount) out += item(ICON.fleet + "<b>: −1</b>");
   if (b.tr) out += item(many(ICON.tr, b.tr));
   if (b.ocean) out += item(many(ICON.ocean, b.ocean.count || 1));
   if (b.greenery) out += item(ICON.greenery);
   if (b.city) out += item(ICON.city);
   if (b.tile) out += item(ICON.tile);
   const dc = b.drawCard;
-  if (dc !== undefined) out += item(typeof dc === "number" ? many(ICON.card, dc) : many(ICON.card, dc.count || 1) + (dc.tag ? tagIcon(dc.tag) : "") + (dc.keep ? `<small>garde ${dc.keep}</small>` : "") + (dc.pay ? "<small>achat</small>" : ""));
+  if (dc !== undefined) out += item(typeof dc === "number" ? many(ICON.card, dc) : (typeof dc.count === "object" ? ICON.card + "<b>/</b>" + (dc.count.per > 1 ? `<b>${dc.count.per}</b>` : "") + tagIcon(dc.count.tag) : many(ICON.card, dc.count || 1)) + (dc.tag ? tagIcon(dc.tag) : "") + (dc.keep ? `<small>garde ${dc.keep}</small>` : "") + (dc.pay ? "<small>achat</small>" : ""));
   if (b.removeAnyPlants) out += item(`<b>−</b><span class="any">${many(resIcon("plants"), b.removeAnyPlants)}</span>`);
-  if (b.addResources) out += item("<b>+</b>" + many(ICON.resource, b.addResources));
-  for (const a of [].concat(b.addResourcesToAnyCard || [])) out += item("<b>+</b>" + many(ICON[String(a.type || "resource").toLowerCase()], a.count || 1) + "<small>sur une carte</small>");
+  const several = (icon, n) => typeof n === "object" ? icon + "<b>/</b>" + (n.tag ? tagIcon(n.tag) : "") : many(icon, n || 1);
+  if (b.addResources) out += item("<b>+</b>" + several(ICON.resource, b.addResources));
+  for (const a of [].concat(b.addResourcesToAnyCard || [])) out += item("<b>+</b>" + several(ICON[String(a.type || "resource").toLowerCase()] || ICON.resource, a.count) + `<small>sur une carte</small>${a.tag ? tagIcon(a.tag) : ""}`);
   if (b.steelValue) out += item(resIcon("steel") + "<b>+1</b>" + resIcon("megacredits", 1));
   if (b.titaniumValue) out += item(resIcon("titanium") + "<b>+1</b>" + resIcon("megacredits", 1));
   if (b.greeneryDiscount) out += item(`<b>${8 - b.greeneryDiscount}</b>${resIcon("plants")}<b>→</b>${ICON.greenery}`);
@@ -158,6 +195,8 @@ function effects(b) {
 function actionIcons(a) {
   if (a.or) return a.or.behaviors.map(actionIcons).join('<em>ou</em>');
   let cost = Object.entries(a.spend || {}).map(([r, n]) => r === "resourcesHere" ? item(many(ICON.resource, n)) : RES[r] ? amount(r, n) : "").join("");
+  const own = a.spend?.resourceFromAnyCard;
+  if (own) cost = item(many(ICON[own.type.toLowerCase()] || ICON.resource, own.count || 1));
   const rm = a.removeResourcesFromAnyCard;
   if (rm) cost = item(`<span class="any">${ICON[rm.type.toLowerCase()]}</span>`);
   const rest = Object.fromEntries(Object.entries(a).filter(([k]) => !["spend", "removeResourcesFromAnyCard", "title"].includes(k)));
@@ -245,6 +284,12 @@ function reqHTML(c) {
     if ("temperature" in r) return `${word} ${r.temperature} °C ${ICON.temperature}`;
     if ("oxygen" in r) return `${word} ${r.oxygen} % ${ICON.oxygen}`;
     if ("oceans" in r) return `${word} ${many(ICON.ocean, r.oceans)}`;
+    if ("venus" in r) return `${word} ${r.venus} % ${ICON.venus}`;
+    if (r.floaters) return many(ICON.floater, r.floaters);
+    if ("colonies" in r) return `${word} ${many(ICON.colony, r.colonies)}`;
+    if (r.tr) return `${r.tr} ${ICON.tr}`;
+    if (r.resourceTypes) return `${r.resourceTypes} types ${ICON.resource}`;
+    if (r.plantsRemoved) return `<b>−</b>${resIcon("plants")}`;
     if (r.tag) return many(tagIcon(r.tag), r.count || 1);
     if (r.production) return prodBox(resIcon(r.production));
     if (r.greeneries) return many(ICON.greenery, r.greeneries);
@@ -262,7 +307,7 @@ function goalIcon(counter) {
     with_requirements: ICON.temperature, bottom_tiles: ICON.tile, south_tiles: ICON.tile, shore_tiles: ICON.ocean,
     all_productions: prodBox(ICON.resource), best_production: prodBox(ICON.resource), project_cards: ICON.card,
     green_cards: ICON.card, expensive_cards: resIcon("megacredits", "20"), events: tagIcon("event"), card_resources: ICON.resource};
-  return other[kind] || {tr: ICON.tr, cities: ICON.city, greeneries: ICON.greenery, tiles: ICON.tile, hand: ICON.card}[kind] || ICON.resource;
+  return other[kind] || {tr: ICON.tr, cities: ICON.city, greeneries: ICON.greenery, tiles: ICON.tile, hand: ICON.card, floaters: ICON.floater}[kind] || ICON.resource;
 }
 
 const KIND = {automated: "Automatisée", active: "Active", event: "Événement", prelude: "Prélude", corporation: "Corporation"};
@@ -272,7 +317,8 @@ function vpBadge(c) {
   let body = v;
   if (v === "special") body = "3<small>?</small>";
   else if (typeof v === "object") {
-    if ("resourcesHere" in v) body = `${v.each || 1}/${v.per > 1 ? v.per : ""}${ICON[String(c.resourceType || "resource").toLowerCase()]}`;
+    if ("resourcesHere" in v) body = `${v.each || 1}/${v.per > 1 ? v.per : ""}${ICON[String(c.resourceType || "resource").toLowerCase()] || ICON.resource}`;
+    else if (v.colonies) body = `1/${v.per > 1 ? v.per : ""}${ICON.colony}`;
     else if (v.tag) body = "1/" + tagIcon(v.tag);
     else if ("nextToThis" in v) body = "1/" + ("oceans" in v ? ICON.ocean : ICON.city);
     else body = `1/${v.per > 1 ? v.per : ""}${ICON.city}`;
@@ -280,9 +326,14 @@ function vpBadge(c) {
   return `<span class="vp" title="${esc(c.vp)}">${body}</span>`;
 }
 const tagRow = c => c.tags.concat(c.type === "event" ? ["event"] : []).map(t => TAG[t] || "").join("");
+/* Carte en réduction : prix de départ, remise, prix net. */
+function deal(c) {
+  if (c.cost == null || c.price == null || c.price >= c.cost) return "";
+  return `<div class="deal" title="Prix de départ ${c.cost} M€, remise de ${c.cost - c.price} M€, prix net ${c.price} M€"><s>${c.cost}</s><span>−${c.cost - c.price}</span><b>${c.price} M€</b></div>`;
+}
 function cardHTML(c, cls = "", attrs = "") {
   return `<div class="card ${c.type} ${cls}" ${attrs}><header>${c.cost != null ? `<span class="cost">${c.price ?? c.cost}</span>` : ""}<span class="tg">${tagRow(c)}</span></header>
-  <div class="title">${esc(c.name)}</div>${art(c)}${c.req ? `<div class="req" title="Requiert : ${esc(c.req)}">${reqHTML(c)}</div>` : ""}
+  <div class="title">${esc(c.name)}</div>${deal(c)}${art(c)}${c.req ? `<div class="req" title="Requiert : ${esc(c.req)}">${reqHTML(c)}</div>` : ""}
   <div class="fx">${iconsHTML(c)}</div><div class="txt">${esc(c.text)}</div><div class="foot"><span class="kind">${KIND[c.type]}</span>${c.money != null ? `<span>Départ : ${c.money} M€</span>` : ""}${c.resources != null ? `<span>● ${c.resources} ${esc(c.resourceType)}</span>` : ""}${vpBadge(c)}</div></div>`;
 }
 
@@ -368,7 +419,7 @@ const memory = {
 
 /* ---------- journal : chaque entrée dit ce qu'elle a changé ---------- */
 const KIND_ICON = () => ({corp: "🏢", play: "🃏", prelude: "🚀", action: "⚡", sell: "💰", standard: "🏗️", milestone: "🏆",
-  award: "🥇", pass: "⏭️", heat: ICON.temperature, greenery: ICON.greenery, city: ICON.city, capital: ICON.city,
+  award: "🥇", colony: ICON.colony, trade: ICON.fleet, government: "🏛️", pass: "⏭️", heat: ICON.temperature, greenery: ICON.greenery, city: ICON.city, capital: ICON.city,
   ocean: ICON.ocean, attack: "💥", buy: ICON.card, income: "📈", end: "🏁", info: "ℹ️"});
 const kindIcon = k => KIND_ICON()[k] || ICON.tile;
 const signed = n => (n > 0 ? "+" : "−") + Math.abs(n);
@@ -380,7 +431,7 @@ function playerChanges(d) {
     + (d.tr ? delta(d.tr, ICON.tr) : "") + (d.cards ? delta(d.cards, ICON.card) : "");
 }
 function changesHTML(e) {
-  const world = [["temperature", " °C", ICON.temperature], ["oxygen", " %", ICON.oxygen], ["oceans", "", ICON.ocean]]
+  const world = [["temperature", " °C", ICON.temperature], ["oxygen", " %", ICON.oxygen], ["oceans", "", ICON.ocean], ["venus", " %", ICON.venus]]
     .filter(([k]) => e.g[k]).map(([k, unit, icon]) => delta(e.g[k], unit + icon)).join("");
   const rows = Object.entries(e.d).map(([i, d]) => {
     const body = playerChanges(d);
@@ -480,6 +531,7 @@ function animate(prev) {
   const gauges = header.querySelectorAll(".gauge");
   if (S.temperature !== prev.temperature) show(gauges[0], S.temperature - prev.temperature, " °C" + ICON.temperature);
   if (S.oxygen !== prev.oxygen) show(gauges[1], S.oxygen - prev.oxygen, " %" + ICON.oxygen);
+  if (S.venus !== prev.venus) show(header.querySelector(".gauge.venus"), S.venus - prev.venus, " %" + ICON.venus);
   if (S.oceans !== prev.oceans) show(header.querySelector(".seas"), S.oceans - prev.oceans, ICON.ocean);
   S.players.forEach((p, i) => {
     const old = prev.players[i], panel = $("#side")?.children[i], mine = i === S.viewer;
@@ -507,7 +559,7 @@ function celebrate(prev) {
 }
 
 /* ---------- carte de Mars, jalons et récompenses ---------- */
-let setup = {map: "Tharsis", goals: "map", milestones: [], awards: []}, goalData = null, picking = null;
+let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}}, goalData = null, extData = null, picking = null;
 try { Object.assign(setup, JSON.parse(memory.get("setup") || "{}")); } catch { /* réglage illisible : valeurs par défaut */ }
 const goalCount = () => `Jalons ${setup.milestones.length}/5 · récompenses ${setup.awards.length}/5`;
 function setupHTML() {
@@ -518,8 +570,26 @@ function setupHTML() {
     preview = ["milestones", "awards"].map(k => goalData[k].filter(g => g.map === setup.map).map(g => esc(g.name)).join(", ")).map((t, i) => `<small>${i ? "🥇" : "🏆"} ${t}</small>`).join("");
   return `<label class="pickrow">Carte de Mars <select onchange="setSetup('map', this.value)">${["Tharsis", "Hellas", "Elysium"].map(m => option(m, m, setup.map)).join("")}${option("random", "Au hasard", setup.map)}</select></label>
   <label class="pickrow">Jalons et récompenses <select onchange="setSetup('goals', this.value)">${option("map", "Ceux de la carte", setup.goals)}${option("random", "Au hasard", setup.goals)}${option("custom", "Je choisis", setup.goals)}</select></label>
+  ${extensionsHTML(option)}
   ${setup.goals === "custom" ? `<button class="goalbutton" onclick="openGoals()">${goalCount()}</button>` : preview}`;
 }
+/* ---------- extensions : cartes compatibles, mécanique, ou les deux ---------- */
+const EXT = {venus: "Vénus", colonies: "Colonies", promo: "Cartes promo", prelude2: "Prélude 2"};
+function extensionsHTML(option) {
+  if (!extData) return "";
+  const has = k => ["rules", "both"].includes(setup.ext[k]);
+  const rows = ["venus", "colonies"].map(k => {
+    const n = extData[k], v = setup.ext[k] || "off";
+    return `<label class="pickrow">${ICON[k === "venus" ? "venus" : "colony"]}<span>${EXT[k]}</span><select onchange="setExt('${k}', this.value)">${option("off", "Sans", v)}${option("cards", `Cartes compatibles (${n.cards})`, v)}${option("rules", `Mécanique et ses cartes (${n.rules})`, v)}${option("both", `Les deux (${n.cards + n.rules})`, v)}</select></label>`;
+  });
+  const p2 = Object.entries(extData.prelude2.needs).filter(([k]) => k.split("+").every(has)).reduce((n, [, x]) => n + x, 0);
+  rows.push(`<label class="pickrow">${ICON.card}<span>${EXT.promo}</span><select onchange="setExt('promo', this.value)">${option("off", "Sans", setup.ext.promo || "off")}${option("cards", `Avec (${extData.promo.cards})`, setup.ext.promo)}</select></label>`,
+    `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", `Avec (${p2})`, setup.ext.prelude2)}</select></label>`);
+  const hints = [];
+  if (setup.ext.prelude2 === "cards" && !p2) hints.push("Les cartes Prélude 2 utilisent toutes la mécanique de Vénus ou de Colonies : activez-en une.");
+  return `<div class="exts"><b>Extensions</b><small>Cartes compatibles : elles n'utilisent ni les badges ni les règles de l'extension.</small>${rows.join("")}${hints.map(h => `<small class="hint">${h}</small>`).join("")}</div>`;
+}
+function setExt(key, value) { setSetup("ext", {...setup.ext, [key]: value}); }
 function setSetup(key, value) {
   setup[key] = value;
   memory.set("setup", JSON.stringify(setup));
@@ -528,7 +598,7 @@ function setSetup(key, value) {
 }
 function setupBody() {
   const custom = {milestones: setup.milestones, awards: setup.awards};
-  return {map: setup.map, goals: setup.goals === "custom" ? custom : setup.goals};
+  return {map: setup.map, ext: setup.ext, goals: setup.goals === "custom" ? custom : setup.goals};
 }
 function redrawSetup() {
   const mode = $("#mode");
@@ -561,7 +631,7 @@ function toggleGoal(box) {
 }
 function gotCatalog(data) {
   const first = !goalData;
-  catalog = data.cards; goalData = data.goals;
+  catalog = data.cards; goalData = data.goals; extData = data.extensions;
   if (picking === "bans") drawBans();
   if (picking === "goals") drawGoals();
   if (first) redrawSetup();
@@ -585,7 +655,7 @@ function drawBans() {
     <div class="tabs">${kinds.map(([k, l]) => `<button class="${banKind === k ? "on" : ""}" onclick="banKind='${k}';drawBans()">${l} (<span data-count="${k}">${catalog.filter(c => c.kind === k && banned.has(c.name)).length}</span>)</button>`).join("")}</div>
     <input id="bansearch" placeholder="Rechercher un nom ou un effet" oninput="filterBans()">
     <div class="banlist">${catalog.filter(c => c.kind === banKind).map(c => `<label><input type="checkbox" ${banned.has(c.name) ? "checked" : ""} data-name="${esc(c.name)}" onchange="toggleBan(this)">
-      <span><b>${esc(c.name)}</b>${c.cost != null ? ` · ${c.cost} M€` : ""}<small>${esc(c.text)}</small></span></label>`).join("")}</div>
+      <span><b>${esc(c.name)}</b>${c.cost != null ? ` · ${c.cost} M€` : ""}${EXT[c.set] ? ` · ${EXT[c.set]}` : ""}<small>${esc(c.text)}</small></span></label>`).join("")}</div>
     <div class="banfoot"><button onclick="clearBans()">Tout autoriser</button><button class="primary" onclick="closeBans()">Terminé</button></div></div>`;
 }
 function filterBans() {
@@ -609,7 +679,8 @@ function closeBans() { $("#bans").remove(); picking = null; saveBans(); }
 const TILES = {"Mining Rights": ["Mine", "⛏️"], "Mining Area": ["Mine", "⛏️"], "Mohole Area": ["Cratère (Mohole)", "🕳️"],
   "Nuclear Zone": ["Zone nucléaire", "☢️"], "Natural Preserve": ["Réserve naturelle", "🌿"], "Ecological Zone": ["Zone écologique", "🐾"],
   "Industrial Center": ["Centre industriel", "🏭"], "Commercial District": ["Quartier commercial", "🏬"],
-  "Restricted Area": ["Zone interdite", "🚫"], "Lava Flows": ["Coulées de lave", "🌋"], "Capital": ["Capitale", "★"],
+  "Restricted Area": ["Zone interdite", "🚫"], "Lava Flows": ["Coulées de lave", "🌋"], "Deimos Down (promo)": ["Cratère de Deimos", "☄️"], "Great Dam (promo)": ["Grand barrage", "🌊"],
+  "Magnetic Field Generators (promo)": ["Générateurs magnétiques", "🧲"], "Capital": ["Capitale", "★"],
   "Noctis City": ["Noctis", ""], "Lava Tube Settlement": ["Colonie en tunnel de lave", ""], "Urbanized Area": ["Zone urbanisée", ""], "Immigrant City": ["Ville d'immigrants", ""]};
 const TILE_KIND = {ocean: ["Océan", "+2 M€ pour chaque tuile posée à côté."], greenery: ["Forêt", "1 PV, et 1 PV pour chaque ville voisine."],
   city: ["Ville", "1 PV par forêt voisine à la fin de la partie."], capital: ["Capitale", "Compte comme une ville : 1 PV par forêt voisine à la fin de la partie."], special: ["Tuile spéciale", ""]};
@@ -650,6 +721,8 @@ function boardSVG(hot = []) {
     else if (c.tile === "greenery") for (const [dx, dy] of [[-12, 6], [2, -8], [13, 9]]) s += `<path d="M${x+dx} ${y+dy+9}v-6" stroke="#4a2c14" stroke-width="3"/><path d="M${x+dx-9} ${y+dy+4}l9-16 9 16z" fill="#a8e063" stroke="#1f5d28"/>`;
     else if (c.tile === "city" || c.tile === "capital") s += `<path d="M${x-21} ${y+14}a21 21 0 0142 0z" fill="#d9f1f7" stroke="#456" stroke-width="2"/><path d="M${x-12} ${y+13}v-13h8v13M${x} ${y+13}v-20h9v20" fill="#59606e"/>${c.tile === "capital" ? `<text x="${x}" y="${y-13}" text-anchor="middle" font-size="16">★</text>` : ""}`;
     else s += `<path d="M${x} ${y-17}l15 9v17l-15 9-15-9v-17z" fill="#ffd34d" stroke="#6b4a10" stroke-width="2"/><text x="${x}" y="${y+7}" text-anchor="middle" font-size="19">${TILES[c.card]?.[1] || "✦"}</text><title>${esc(TILES[c.card]?.[0] || "Tuile spéciale")}</title>`;
+    if (c.nomads) s += `<text x="${x}" y="${y+7}" text-anchor="middle" font-size="22">⛺<title>Nomades</title></text>`;
+    if (c.cathedral) s += `<text x="${x+17}" y="${y-8}" text-anchor="middle" font-size="16">⛪<title>Cathédrale</title></text>`;
     const owner = c.owner ?? c.claimed;
     if (owner != null) s += `<circle cx="${x}" cy="${y+22}" r="7" fill="${owner < 0 ? "#ddd" : COLORS[owner]}" stroke="#1a0c0c" stroke-width="2"/>`;
     s += "</g>";
@@ -658,8 +731,8 @@ function boardSVG(hot = []) {
 }
 
 /* ---------- panneaux ---------- */
-function gauge(label, value, pct, color) {
-  return `<div class="gauge">${label}<b>${value}</b><div class="bar"><i style="width:${pct}%;background:${color}"></i></div></div>`;
+function gauge(label, value, pct, color, cls = "") {
+  return `<div class="gauge ${cls}">${label}<b>${value}</b><div class="bar"><i style="width:${pct}%;background:${color}"></i></div></div>`;
 }
 function playerHTML(p, i) {
   const res = Object.entries(RES).map(([k, [name, icon]]) => `<div title="${name}">${icon}<b>${p.res[k]}</b><span class="prod" title="Production">${p.prod[k] >= 0 ? "+" : ""}${p.prod[k]}</span></div>`).join("");
@@ -673,6 +746,31 @@ function lastAction(i) {
   const e = S.log.findLast(x => x.p === i);
   return e ? `<div class="last" onclick="replay(${e.n})">${kindIcon(e.k)} ${esc(e.t)}</div>` : "";
 }
+/* ---------- tuiles colonies ---------- */
+function gainIcon(t, kind, n) {
+  if (Array.isArray(kind)) return kind;
+  if (kind.startsWith("prod:")) return prodBox(resIcon(kind.slice(5)));
+  if (kind === "cards" || kind === "swap") return ICON.card;
+  if (kind === "resource") return ICON[t.resource.toLowerCase()];
+  return resIcon(kind);
+}
+function coloniesHTML() {
+  if (!S.colonyTiles.length) return "";
+  const me = S.players[S.viewer];
+  const tiles = S.colonyTiles.map((t, i) => {
+    const [kind, amounts] = t.trade, trades = S.actions.filter(a => a.type === "trade" && a.index === i);
+    const track = amounts.map((n, k) => `<span class="${k === t.track ? "on" : ""}">${Array.isArray(kind) ? prodBox(resIcon(kind[k].slice(5))) : n}${k < 3 ? `<i ${t.owners[k] != null ? `style="background:${COLORS[t.owners[k]]}"` : ""}></i>` : ""}</span>`).join("");
+    return `<div class="colony ${t.active ? "" : "off"}"><div class="ch"><b>${esc(t.name)}</b>${Array.isArray(kind) ? "" : gainIcon(t, kind)}
+      ${t.visitor != null ? `<span class="visit" style="color:${COLORS[t.visitor]}">${ICON.fleet} ${esc(S.players[t.visitor].name)}</span>` : trades.length ? `<button class="primary" onclick="tradeWindow(${i})">Commercer</button>` : ""}</div>
+      <div class="track">${track}</div><small>${t.active ? `Installer : ${esc(t.buildText)} · Par colonie : ${t.owner[1]}` : "Inactive jusqu'à la première carte à " + ({Floater: "flotteurs", Microbe: "microbes", Animal: "animaux"})[t.resource]}${t.active ? gainIcon(t, t.owner[0]) : ""}${t.owner[0] === "swap" && t.active ? " puis défausse" : ""}</small></div>`;
+  }).join("");
+  return `<div class="panel p-colonies"><h3>Colonies · ${ICON.fleet} ${me.fleets} flotte(s) disponible(s)</h3><div class="colonies">${tiles}</div></div>`;
+}
+function tradeWindow(i) {
+  const t = S.colonyTiles[i], names = {megacredits: "M€", energy: "énergie", titanium: "titane", floater: "flotteur (Titan Floating Launch-pad)"};
+  const rows = S.actions.map((a, k) => a.type === "trade" && a.index === i ? `<button onclick="act(S.actions[${k}])">${S.tradeCosts[a.pay]} ${names[a.pay]}</button>` : "").join("");
+  $("#overlay").innerHTML = `<div class="modal"><h2>Commercer avec ${esc(t.name)}</h2><p>Comment payer ?</p><div class="opts">${rows}<button onclick="renderOverlay()">Annuler</button></div></div>`;
+}
 const findAction = (type, key, val) => S.actions.findIndex(a => a.type === type && (key === undefined || a[key] === val));
 const actButton = (i, label, right = "") => `<button ${i < 0 ? "disabled" : `onclick="act(S.actions[${i}])"`}><span>${label}</span><span>${right}</span></button>`;
 
@@ -681,7 +779,7 @@ function render() {
   zoomed = [];
   const sideScroll = $("#side")?.scrollTop || 0;
   const me = S.players[S.viewer];
-  const gains = {sell: {stock: {megacredits: 1}}, power: {production: {energy: 1}}, asteroid: {global: {temperature: 1}}, aquifer: {ocean: {}}, greenery: {greenery: {}}, city: {city: {}, production: {megacredits: 1}}};
+  const gains = {sell: {stock: {megacredits: 1}}, power: {production: {energy: 1}}, asteroid: {global: {temperature: 1}}, aquifer: {ocean: {}}, greenery: {greenery: {}}, city: {city: {}, production: {megacredits: 1}}, venus: {global: {venus: 1}}, colony: {colonies: {buildColony: {}}}};
   const std = Object.entries(S.standards).map(([k, v]) => actButton(findAction("standard", "key", k), v.name, (k === "sell" ? item("<b>−</b>" + ICON.card) : item(resIcon("megacredits", v.cost))) + '<b class="arrow">➜</b>' + effects(gains[k]))).join("");
   const conv = actButton(findAction("plants"), "Forêt", `<b>${me.plantCost}</b>${resIcon("plants")}<b class="arrow">➜</b>${ICON.greenery}`) + actButton(findAction("heat"), "Température", `<b>8</b>${resIcon("heat")}<b class="arrow">➜</b>${ICON.temperature}`);
   const goals = (list, type, cost) => list.map((g, i) => {
@@ -704,12 +802,14 @@ function render() {
   <span class="turnbadge" style="--pc:${COLORS[S.turn]}">${S.over ? "Partie terminée" : "Tour de " + esc(S.players[S.turn].name)}</span>
   ${gauge("Température", S.temperature + " °C", (S.temperature + 30) / 38 * 100, "linear-gradient(90deg,#4aa3ff,#ff6a3d)")}
   ${gauge("Oxygène", S.oxygen + " %", S.oxygen / 14 * 100, "#8fe08f")}
+  ${S.venus == null ? "" : gauge("Vénus", S.venus + " %", S.venus / 30 * 100, "linear-gradient(90deg,#5ab7d6,#f1d27a)", "venus")}
   <span class="seas" title="Océans posés">${ICON.ocean}<b>${S.oceans}/9</b></span>
   <span style="margin-left:auto"></span><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="loadWindow()">📂 Charger</button><button onclick="newGameScreen(true)">Nouvelle partie</button></header>
   ${d && d.kind === "space" ? `<div class="banner">${esc(me.name)} — ${esc(d.title)} : cliquez une case entourée.</div>` : ""}
   ${peek && d ? `<div class="banner">Choix en attente <button onclick="peek=false;renderOverlay()">Revenir au choix</button></div>` : ""}
   <main><div class="col" id="side">${S.players.map(playerHTML).join("")}${actionPanel()}</div>
   <div class="col"><div class="panel p-board"><small class="mapname">Carte : ${esc(S.map)}</small>${boardSVG()}<div>${colonies ? "Hors de Mars : " + colonies : ""}</div></div>
+  ${coloniesHTML()}
   <div class="actions"><b class="whose" style="color:${COLORS[S.turn]}">Au tour de ${esc(S.players[S.turn].name)}</b>${conv}${actButton(findAction("end"), "Finir mon tour")}${actButton(findAction("pass"), "<b>Passer (fin de génération)</b>")}</div>
   <div class="panel p-cards"><div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" onclick="tab='${k}';render()">${l}</button>`).join("")}</div>
   <div class="cards">${tab === "hand" ? hand : tableau(+tab[1])}</div>${reminder(S.players[tab === "hand" ? S.viewer : +tab[1]])}</div></div>
@@ -847,23 +947,35 @@ function playCard(a) {
 function payWindow() {
   const action = S.actions[pay.a], card = S.hand[action.index], me = S.players[S.viewer];
   let left = card.price;
-  for (const [r, n] of Object.entries(pay.amounts)) left -= n * (me.values[r] || 1);
+  for (const [r, n] of Object.entries(pay.amounts)) left -= n * action.rates[r][1];
   left = Math.max(0, left);
-  const rows = action.usable.map(r => `<div class="step">${RES[r][1].replace("<svg ", '<svg width="22" height="22" ')} ${RES[r][0]} (${me.values[r] || 1} M€)
-    <button onclick="bump('${r}',-1)">−</button><b>${pay.amounts[r]}</b><button onclick="bump('${r}',1)">+</button></div>`).join("");
-  $("#overlay").innerHTML = `<div class="modal"><h2>${esc(card.name)} : ${card.price} M€</h2>${rows}<p>Reste à payer en M€ : <b>${left}</b> (vous avez ${me.res.megacredits})</p>
+  const rows = action.usable.map((r, i) => `<div class="step">${(RES[r]?.[1] || ICON.resource).replace("<svg ", '<svg width="22" height="22" ')} ${esc(action.rates[r][0])} (${action.rates[r][1]} M€)
+    <button onclick="bump(${i},-1)">−</button><b>${pay.amounts[r]}</b><button onclick="bump(${i},1)">+</button></div>`).join("");
+  $("#overlay").innerHTML = `<div class="modal"><h2>${esc(card.name)} : ${card.price} M€</h2>${deal(card)}${rows}<p>Reste à payer en M€ : <b>${left}</b> (vous avez ${me.res.megacredits})</p>
   <button class="primary" ${left > me.res.megacredits ? "disabled" : ""} onclick="act({...S.actions[pay.a], payment: pay.amounts})">Jouer</button> <button onclick="renderOverlay()">Annuler</button></div>`;
 }
-function bump(r, n) {
-  pay.amounts[r] = Math.max(0, Math.min(S.players[S.viewer].res[r], pay.amounts[r] + n));
+function bump(i, n) {
+  const action = S.actions[pay.a], r = action.usable[i];
+  pay.amounts[r] = Math.max(0, Math.min(action.rates[r][2], pay.amounts[r] + n));
   payWindow();
 }
 
+let pcColors = [0, 1, 2, 3, 4];
+try { const saved = JSON.parse(memory.get("colors")); if (Array.isArray(saved) && saved.length === 5 && saved.every(c => PALETTE[c])) pcColors = saved; } catch { /* couleurs par défaut */ }
+function pcColor(i) {
+  pickColor($("#n" + (i + 1)).value, pcColors[i], pcColors.slice(0, +$("#mode").value), c => {
+    const other = pcColors.indexOf(c);
+    if (other >= 0) pcColors[other] = pcColors[i];   // couleur d'une place inutilisée : on échange
+    pcColors[i] = c;
+    memory.set("colors", JSON.stringify(pcColors));
+    document.querySelectorAll("#names .swatch").forEach((b, k) => b.style.background = PALETTE[pcColors[k]][1]);
+  });
+}
 function newGameScreen(cancel) {
   $("#overlay").style.background = "";
   $("#overlay").innerHTML = `<div class="modal"><h2>Nouvelle partie</h2><div class="opts">
   <select id="mode" onchange="modeChanged()">${[2, 3, 4, 5, 1].map(n => `<option value="${n}">${n === 1 ? "Solo" : n + " joueurs sur le même PC"}</option>`).join("")}</select>
-  <div id="names" class="opts">${[1, 2, 3, 4, 5].map(i => `<input id="n${i}" value="Joueur ${i}" maxlength="20" ${i > 2 ? "hidden" : ""}>`).join("")}</div>
+  <div id="names" class="opts">${[1, 2, 3, 4, 5].map(i => `<div class="namerow" ${i > 2 ? "hidden" : ""}><button class="swatch" title="Choisir la couleur" style="background:${PALETTE[pcColors[i - 1]][1]}" onclick="pcColor(${i - 1})"></button><input id="n${i}" value="Joueur ${i}" maxlength="20"></div>`).join("")}</div>
   <label><input type="checkbox" id="prelude" checked> Avec les préludes</label>
   <label id="draftrow"><input type="checkbox" id="draft"> Draft des cartes (début et chaque génération)</label>
   ${setupHTML()}
@@ -872,13 +984,13 @@ function newGameScreen(cancel) {
 }
 function modeChanged() {
   const n = +$("#mode").value;
-  for (let i = 1; i <= 5; i++) $("#n" + i).hidden = i > n;
+  for (let i = 1; i <= 5; i++) $("#n" + i).parentElement.hidden = i > n;
   $("#draftrow").style.display = n > 1 ? "" : "none";
 }
 function start() {
   const names = [1, 2, 3, 4, 5].slice(0, +$("#mode").value).map(i => $("#n" + i).value);
   seen = null; veil = false; clearTimeout(veilTimer); tab = "hand";
-  api("new", {names, prelude: $("#prelude").checked, draft: names.length > 1 && $("#draft").checked, banned: [...banned], ...setupBody()});
+  api("new", {names, colors: pcColors.slice(0, names.length), prelude: $("#prelude").checked, draft: names.length > 1 && $("#draft").checked, banned: [...banned], ...setupBody()});
 }
 $("#zoom").onclick = () => zoom();
 if (!window.MOBILE) api("state");

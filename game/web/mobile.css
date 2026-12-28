@@ -17,8 +17,8 @@ header>span:empty,header>button{display:none}
 main{grid-template-columns:1fr;padding:0 8px}
 #side{position:static!important;max-height:none!important;padding:0}
 #side,main>.col{gap:8px}
-.p-board,.p-cards,.actions,.p-std,.p-goals,.p-log,#side .player,#side .blue,.game-buttons{display:none!important}
-body[data-view=hand] .p-cards{display:block!important}
+.p-board,.p-colonies,.p-cards,.actions,.p-std,.p-goals,.p-log,#side .player,#side .blue,.game-buttons{display:none!important}
+body[data-view=board] .p-colonies,body[data-view=hand] .p-cards{display:block!important}
 body[data-view=board] .p-board,body[data-view=board] .actions,body[data-view=actions] .actions,body[data-view=board] .p-log{display:flex!important}
 body[data-view=board] .p-board,body[data-view=board] .p-log{display:block!important}
 body[data-view=actions] .p-std,body[data-view=goals] .p-goals,body[data-view=players] #side .player{display:block!important}
@@ -50,3 +50,4 @@ body[data-view=players] .game-buttons{display:flex!important}
 .localrow{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px}.localrow input{flex:1;min-width:0}
 .seats{display:flex;gap:6px;align-items:center;margin:0 8px 8px}.seats small{color:var(--muted)}
 .seats button{flex:1;padding:7px;border-color:var(--pc);overflow:hidden;text-overflow:ellipsis}.seats button.on{background:var(--pc);color:#1c0d0d;font-weight:800}
+.lobbyname{display:flex;align-items:center;justify-content:center;gap:10px;margin:7px 0}

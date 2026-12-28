@@ -5,6 +5,7 @@ import sys
 import tempfile
 
 from host import Host
+from test import EXTENSIONS
 
 
 def run(seed, phones, saves):
@@ -32,7 +33,12 @@ def run(seed, phones, saves):
         if n > 1:
             say(c, type="req", path="locals", body={"names": [f"P{i}"] + [f"P{i}-{k}" for k in range(1, n)]})
         owner += [c] * n
-    say("local", type="req", path="new", body={"draft": seed % 2 == 0, "prelude": seed % 5 != 0})
+    say("local", type="req", path="color", body={"index": 0, "color": 7})
+    if len(conns) > 1:  # couleur déjà prise
+        say("c1", True, type="req", path="color", body={"index": 0, "color": 7})
+    say("local", type="req", path="new", body={"draft": seed % 2 == 0, "prelude": seed % 5 != 0,
+                                                "ext": EXTENSIONS[seed % 5]})
+    assert screens["local"]["colors"][0] == 7 and len(set(screens["local"]["colors"])) == len(owner)
     checked = together = False
     for step in range(20000):
         for c in conns:  # chacun ne voit que ses propres mains, et le bon joueur est affiché
@@ -74,7 +80,7 @@ def run(seed, phones, saves):
         else:
             acts = [a for a in s["actions"] if a["type"] not in ("pass", "end") and a.get("key") != "sell"]
             a = rng.choice(acts) if acts and rng.random() < .9 else rng.choice(s["actions"])
-            a = {k: v for k, v in a.items() if k not in ("auto", "usable")}
+            a = {k: v for k, v in a.items() if k not in ("auto", "usable", "rates")}
             say(conn, type="req", path="act", body=dict(where, action=a))
         if not checked and step == 60:  # sauvegarde, rechargement, reconnexion
             checked = True

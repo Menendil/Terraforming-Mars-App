@@ -9,7 +9,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from view import answer, catalog, new_game, replay, state
+from view import answer, catalog, check_colors, new_game, replay, state
 
 WEB = Path(__file__).parent / "web"
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -49,6 +49,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    @staticmethod
+    def screen():
+        return dict(state(GAME), colors=check_colors(META.get("colors"), len(GAME.players)))
+
     def do_GET(self):
         if self.path == "/api/catalog":
             return self.send(catalog())
@@ -56,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(save_list())
         if self.path == "/api/state":
             with LOCK:
-                return self.send(state(GAME) if GAME else {"none": True})
+                return self.send(self.screen() if GAME else {"none": True})
         name = "index.html" if self.path == "/" else self.path.lstrip("/")
         if name in ("index.html", "app.js", "style.css"):
             return self.send((WEB / name).read_bytes(), TYPES[Path(name).suffix])
@@ -74,6 +78,7 @@ class Handler(BaseHTTPRequestHandler):
                     names = [str(n)[:20] or f"Joueur {i + 1}" for i, n in enumerate(body["names"])][:5]
                     META = {"seed": random.randrange(2 ** 31), "names": names,
                             "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
+                            "colors": check_colors(body.get("colors"), len(names)), "ext": body.get("ext") or {},
                             "banned": [str(n) for n in body.get("banned", [])],
                             "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
                     GAME, HISTORY = new_game(META), []
@@ -97,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({"saved": path.stem, "folder": str(SAVES)})
                 else:
                     return self.send({"error": "introuvable"}, code=404)
-                self.send(state(GAME))
+                self.send(self.screen())
             except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError) as e:
                 self.send({"error": str(e)}, code=400)
 

@@ -37,6 +37,12 @@ Pendant la partie, le téléphone hôte s'appelle « Mars-1234 » en Bluetooth ;
 - Sauvegarde manuelle : onglet « Joueurs » de l'hôte. Pour reprendre, rassemblez le même nombre de joueurs.
 - Un invité déconnecté reprend sa place en rejoignant avec le même nom.
 
+## Extensions
+
+Dans le salon, l'hôte choisit pour Vénus et Colonies : les cartes compatibles (sans badge ni règle de l'extension),
+la mécanique avec les cartes qui s'en servent, ou les deux. Les cartes promo et Prélude 2 s'ajoutent à part.
+Seules les cartes projet sont reprises : ni corporations ni préludes. Absents : Turmoil et Self-replicating Robots.
+
 ## Contenu
 
 - `game/` : règles et cartes (Python, JSON), interface (`web/`), protocole multijoueur (`host.py`).

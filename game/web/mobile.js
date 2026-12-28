@@ -88,7 +88,7 @@ function leave() { Native.leave(); home(); }
 function drawLobby() {
   local = "lobby";
   const typed = $("#localname")?.value || "", typing = document.activeElement?.id === "localname";
-  const list = lobby.players.map((n, i) => `<p style="color:${COLORS[i]}"><b>${esc(n)}${lobby.mine.includes(i) ? lobby.mine.length > 1 ? " 📱" : " (vous)" : ""}</b></p>`).join("");
+  const list = lobby.players.map((n, i) => `<p class="lobbyname" style="color:${COLORS[i]}">${lobby.mine.includes(i) ? `<button class="swatch" title="Choisir la couleur" style="background:${COLORS[i]}" onclick="lobbyColor(${i})">🎨</button>` : `<span class="swatch" style="background:${COLORS[i]}"></span>`}<b>${esc(n)}${lobby.mine.includes(i) ? lobby.mine.length > 1 ? " 📱" : " (vous)" : ""}</b></p>`).join("");
   modal(`<h2>Salon — ${lobby.players.length} joueur(s) sur 5</h2>${lobby.host ? invite() : ""}${list}${hybridHTML()}<div class="opts">${lobby.host ? `
     <label><input type="checkbox" ${options.prelude ? "checked" : ""} onchange="options.prelude=this.checked"> Avec les préludes</label>
     <label><input type="checkbox" ${options.draft ? "checked" : ""} onchange="options.draft=this.checked"> Draft des cartes</label>
@@ -99,6 +99,9 @@ function drawLobby() {
     <button onclick="leave()">Quitter</button></div>`);
   const field = $("#localname");
   if (field) { field.value = typed; if (typing) field.focus(); }
+}
+function lobbyColor(i) {
+  pickColor(lobby.players[i], lobby.colors[i], lobby.colors, color => api("color", {index: lobby.mine.indexOf(i), color}));
 }
 /* ---------- mode hybride : plusieurs joueurs se passent ce téléphone ---------- */
 const localNames = () => lobby.mine.map(i => lobby.players[i]);
@@ -159,6 +162,7 @@ async function quitGame() {
 /* Bouton retour d'Android : ferme ce qui est ouvert, sinon propose de quitter. */
 async function onBack() {
   if (closeDialog) return closeDialog(false);
+  if ($("#palette")) return $("#palette").remove();
   if ($("#zoom").innerHTML) return zoom();
   if ($("#bans")) return closeBans();
   if (!S && !lobby) return Native.quit();
@@ -174,11 +178,14 @@ function onNative(msg) {
     if (found) joinCode(found[1]); else alertBox("Ce QR code ne vient pas du jeu.");
   } else if (msg.type === "lobby") {
     lobby = msg;
+    if (!S) useColors(lobby.colors);
     if (!S && local !== "load") drawLobby();
   } else if (msg.type === "state") {
     const prev = S, s = msg.data, flipped = s.mine.length > 1 && s.viewer !== S?.viewer, same = S && S.viewer === s.viewer && S.move === s.move && S.decision && s.decision && S.decision.title === s.decision.title;
     S = s;
+    useColors(S.colors);
     if (!same) { picks = []; picks2 = []; peek = false; }
+    $("#palette")?.remove();
     if (flipped) { veil = !s.over; local = null; tab = "hand"; zoom(); closeDialog?.(false); }
     if (local === "home" || local === "lobby") local = null;
     if ($("#bans")) closeBans();

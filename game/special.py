@@ -47,6 +47,7 @@ def on_card_played(g, owner, card):
     for q in g.players:
         if q.has("Saturn Systems"):
             q.prod["megacredits"] += count("jovian")
+    extensions.on_card_played(g, owner, card)
     p = owner
     event = card["type"] == "event"
     if p.has("Decomposers"):
@@ -277,8 +278,8 @@ def flooding(g, p, card):
         owners = {n["owner"] for n in g.neighbours(cell)
                   if n["tile"] and n["owner"] not in (None, -1, p.index)}
         if owners and not g.solo:
-            opts = [(f"{g.players[i].name} : -4 M€", lambda i=i: g.players[i].res.update(
-                megacredits=max(0, g.players[i].res["megacredits"] - 4))) for i in owners]
+            opts = [(f"{g.players[i].name} : -4 M€", lambda i=i: steal(g, p, g.players[i], "megacredits", 4, False))
+                    for i in owners]
             g.choose(p, "Retirer des M€ à un voisin ?", opts + [("Non", lambda: None)], auto=False)
     g.later(g.place_ocean, p, "ocean", after)
 
@@ -323,6 +324,8 @@ def hack(g, p, card):
 def steal(g, p, q, res, n, keep):
     taken = min(n, q.res[res])
     q.res[res] -= taken
+    g.attacked(p, q)
+    g.plants_removed |= res == "plants" and taken > 0
     if keep:
         p.res[res] += taken
 
@@ -350,7 +353,7 @@ def virus(g, p, card):
         if q is p or q.has("Protected Habitats"):
             continue
         opts += [(f"{c['name']} ({q.name}) : -{min(2, q.card_resources(c))} animaux",
-                  lambda q=q, c=c: g.add_resource(q, c["name"], -2))
+                  lambda q=q, c=c: (g.attacked(p, q), g.add_resource(q, c["name"], -2)))
                  for c in g.holders(q, "Animal", 1) if c["name"] != "Pets"]
         if q.res["plants"]:
             opts.append((f"{q.name} : -{min(5, q.res['plants'])} plantes",
@@ -360,10 +363,12 @@ def virus(g, p, card):
 
 
 # ----------------------------------------------------------- divers
-def copyable(g, p):
+def copyable(g, p, skip=()):
     """Cartes bâtiment dont Robotic Workforce peut copier la production."""
     out = []
     for c in p.played:
+        if c["name"] in skip:
+            continue
         tags = c.get("tags", [])
         if c["type"] == "event" or not ({"building", "wild"} & set(tags)):
             continue
@@ -488,3 +493,6 @@ ACTIONS["Robinson Industries"] = (lambda g, p, c: g.money(p) >= 4, robinson)
 def tharsis(g, p, card):
     if g.solo:  # les deux villes neutres comptent
         p.prod["megacredits"] += 2
+
+
+import extensions  # noqa: E402  (les cartes des extensions s'ajoutent aux tables ci-dessus)
