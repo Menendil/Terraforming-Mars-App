@@ -107,13 +107,14 @@ class Host:
         if path in ("new", "load", "save", "saves", "quit", "catalog") and conn != LOCAL:
             raise ValueError("Réservé au téléphone hôte")
         if path == "catalog":
-            self.send(conn, "catalog", cards=catalog())
+            self.send(conn, "catalog", **catalog())
         elif path == "new":
             names = [m["name"] for m in self.members.values()]
             self.meta = {"seed": random.randrange(2 ** 31), "names": names, "parallel": True,
                          "prelude": bool(body.get("prelude", True)),
                          "draft": bool(body.get("draft")) and len(names) > 1,
-                         "banned": [str(n) for n in body.get("banned", [])]}
+                         "banned": [str(n) for n in body.get("banned", [])],
+                         "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
             self.game, self.history = new_game(self.meta), []
             self.seats = [{"id": m["id"], "name": m["name"], "moves": 0} for m in self.members.values()]
             self.broadcast()

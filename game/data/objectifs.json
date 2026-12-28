@@ -4,58 +4,198 @@
       "name": "Terraformeur",
       "desc": "NT 35 ou plus",
       "counter": "tr",
-      "min": 35
+      "min": 35,
+      "map": "Tharsis"
     },
     {
       "name": "Maire",
       "desc": "3 villes",
       "counter": "cities",
-      "min": 3
+      "min": 3,
+      "map": "Tharsis"
     },
     {
       "name": "Jardinier",
       "desc": "3 forêts",
       "counter": "greeneries",
-      "min": 3
+      "min": 3,
+      "map": "Tharsis"
     },
     {
       "name": "Bâtisseur",
       "desc": "8 badges bâtiment",
       "counter": "tag:building",
-      "min": 8
+      "min": 8,
+      "map": "Tharsis"
     },
     {
       "name": "Planificateur",
       "desc": "16 cartes en main",
       "counter": "hand",
-      "min": 16
+      "min": 16,
+      "map": "Tharsis"
+    },
+    {
+      "name": "Diversifié",
+      "desc": "8 badges différents",
+      "counter": "distinct_tags",
+      "min": 8,
+      "map": "Hellas"
+    },
+    {
+      "name": "Tacticien",
+      "desc": "5 cartes à prérequis",
+      "counter": "with_requirements",
+      "min": 5,
+      "map": "Hellas"
+    },
+    {
+      "name": "Explorateur polaire",
+      "desc": "3 tuiles sur les 2 rangées du bas",
+      "counter": "bottom_tiles",
+      "min": 3,
+      "map": "Hellas"
+    },
+    {
+      "name": "Énergéticien",
+      "desc": "Production d'énergie 6",
+      "counter": "production:energy",
+      "min": 6,
+      "map": "Hellas"
+    },
+    {
+      "name": "Colon lointain",
+      "desc": "3 badges jovien",
+      "counter": "tag:jovian",
+      "min": 3,
+      "map": "Hellas"
+    },
+    {
+      "name": "Généraliste",
+      "desc": "Les 6 productions au moins à 1",
+      "counter": "all_productions",
+      "min": 6,
+      "map": "Elysium"
+    },
+    {
+      "name": "Spécialiste",
+      "desc": "Une production à 10",
+      "counter": "best_production",
+      "min": 10,
+      "map": "Elysium"
+    },
+    {
+      "name": "Écologiste",
+      "desc": "4 badges plante, microbe, animal",
+      "counter": "bio_tags",
+      "min": 4,
+      "map": "Elysium"
+    },
+    {
+      "name": "Magnat des projets",
+      "desc": "15 cartes vertes et bleues en jeu",
+      "counter": "project_cards",
+      "min": 15,
+      "map": "Elysium"
+    },
+    {
+      "name": "Légende",
+      "desc": "5 événements joués",
+      "counter": "events",
+      "min": 5,
+      "map": "Elysium"
     }
   ],
   "awards": [
     {
       "name": "Propriétaire",
       "desc": "Le plus de tuiles",
-      "counter": "tiles"
+      "counter": "tiles",
+      "map": "Tharsis"
     },
     {
       "name": "Banquier",
       "desc": "La plus grosse production de M€",
-      "counter": "production:megacredits"
+      "counter": "production:megacredits",
+      "map": "Tharsis"
     },
     {
       "name": "Scientifique",
       "desc": "Le plus de badges science",
-      "counter": "tag:science"
+      "counter": "tag:science",
+      "map": "Tharsis"
     },
     {
       "name": "Thermicien",
       "desc": "Le plus de chaleur",
-      "counter": "resource:heat"
+      "counter": "resource:heat",
+      "map": "Tharsis"
     },
     {
       "name": "Mineur",
       "desc": "Le plus d'acier et de titane",
-      "counter": "resource:steel+titanium"
+      "counter": "resource:steel+titanium",
+      "map": "Tharsis"
+    },
+    {
+      "name": "Cultivateur",
+      "desc": "Le plus de forêts",
+      "counter": "greeneries",
+      "map": "Hellas"
+    },
+    {
+      "name": "Grand industriel vert",
+      "desc": "Le plus de cartes vertes",
+      "counter": "green_cards",
+      "map": "Hellas"
+    },
+    {
+      "name": "Baron de l'espace",
+      "desc": "Le plus de badges espace",
+      "counter": "tag:space",
+      "map": "Hellas"
+    },
+    {
+      "name": "Excentrique",
+      "desc": "Le plus de ressources sur ses cartes",
+      "counter": "card_resources",
+      "map": "Hellas"
+    },
+    {
+      "name": "Entrepreneur",
+      "desc": "Le plus de badges bâtiment",
+      "counter": "tag:building",
+      "map": "Hellas"
+    },
+    {
+      "name": "Célébrité",
+      "desc": "Le plus de cartes à 20 M€ ou plus",
+      "counter": "expensive_cards",
+      "map": "Elysium"
+    },
+    {
+      "name": "Industriel",
+      "desc": "Le plus d'acier et d'énergie",
+      "counter": "resource:steel+energy",
+      "map": "Elysium"
+    },
+    {
+      "name": "Colon du désert",
+      "desc": "Le plus de tuiles sous l'équateur",
+      "counter": "south_tiles",
+      "map": "Elysium"
+    },
+    {
+      "name": "Agent immobilier",
+      "desc": "Le plus de tuiles près d'un océan",
+      "counter": "shore_tiles",
+      "map": "Elysium"
+    },
+    {
+      "name": "Bienfaiteur",
+      "desc": "Le plus haut NT",
+      "counter": "tr",
+      "map": "Elysium"
     }
   ]
 }

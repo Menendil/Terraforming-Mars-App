@@ -74,7 +74,8 @@ class Handler(BaseHTTPRequestHandler):
                     names = [str(n)[:20] or f"Joueur {i + 1}" for i, n in enumerate(body["names"])][:5]
                     META = {"seed": random.randrange(2 ** 31), "names": names,
                             "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
-                            "banned": [str(n) for n in body.get("banned", [])]}
+                            "banned": [str(n) for n in body.get("banned", [])],
+                            "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
                     GAME, HISTORY = new_game(META), []
                 elif self.path == "/api/load":
                     data = json.loads(save_path(body["name"]).read_text(encoding="utf-8"))

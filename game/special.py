@@ -163,7 +163,10 @@ def energy_city_spaces(g, p, name):
     if name == "Urbanized Area":
         return [c for c in g.spaces_for(p, "land") if len(adjacent(g, c, ("city", "capital"))) >= 2]
     if name == "Noctis City":
-        return [c for c in g.cells.values() if c.get("reserved") == "noctis" and c["tile"] is None]
+        noctis = [c for c in g.cells.values() if c.get("reserved") == "noctis"]
+        if not noctis:  # cartes sans Noctis : une ville ordinaire
+            return g.spaces_for(p, "city")
+        return [c for c in noctis if c["tile"] is None]
     if name == "Lava Tube Settlement":
         return g.spaces_for(p, "volcanic")
     return g.spaces_for(p, "city")

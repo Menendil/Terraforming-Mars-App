@@ -5,7 +5,8 @@ from engine import AWARD_COSTS, STANDARDS, Game, load
 
 def new_game(meta):
     return Game(meta["names"], seed=meta["seed"], prelude=meta["prelude"], draft=meta["draft"],
-                parallel=meta.get("parallel", False), banned=meta.get("banned", ()))
+                parallel=meta.get("parallel", False), banned=meta.get("banned", ()),
+                map=meta.get("map", "Tharsis"), goals=meta.get("goals", "map"))
 
 
 def replay(data):
@@ -75,7 +76,7 @@ def state(g, seat=None):
         players.append({
             "name": p.name, "tr": p.tr, "res": p.res, "prod": p.prod, "passed": p.passed,
             "values": g.values(p), "handCount": len(p.hand),
-            "corp": p.corp["name"] if p.corp else None,
+            "corpCard": card_view(g, p.corp, p) if p.corp else None, "corp": p.corp["name"] if p.corp else None,
             "played": [card_view(g, c, p) for c in p.played],
             "tags": {t: p.tags(t) for t in texts.TAGS if p.tags(t)},
             "score": g.score(p), "plantCost": g.plant_cost(p)})
@@ -92,12 +93,13 @@ def state(g, seat=None):
         "awards": [dict(a, owner=g.funded.get(i)) for i, a in enumerate(g.awards)],
         "awardCost": AWARD_COSTS[min(len(g.funded), 2)],
         "standards": {k: {"name": n, "cost": g.standard_cost(viewer, k)} for k, (n, _) in STANDARDS.items()},
-        "decision": decision, "actions": actions, "log": g.log[-300:], "money": g.money_log[-300:]}
+        "decision": decision, "actions": actions, "log": g.log[-120:], "map": g.board["name"]}
 
 
 def catalog():
-    """Toutes les cartes qu'on peut bannir."""
-    return [{"name": c["name"], "kind": kind, "type": c["type"], "tags": c.get("tags", []), "cost": c.get("cost"),
+    """Ce qu'on peut choisir avant la partie : cartes à bannir, jalons et récompenses."""
+    goals = load("objectifs")
+    return {"goals": goals, "cards": [{"name": c["name"], "kind": kind, "type": c["type"], "tags": c.get("tags", []), "cost": c.get("cost"),
              "text": texts.card_text(c)}
             for kind, file in (("corporations", "corporations"), ("preludes", "preludes"), ("cartes", "cartes"))
-            for c in sorted(load(file), key=lambda c: c["name"])]
+            for c in sorted(load(file), key=lambda c: c["name"])]}

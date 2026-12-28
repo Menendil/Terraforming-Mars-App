@@ -14,7 +14,7 @@ const send = msg => Native.send(JSON.stringify(msg));
 const hello = () => send({type: "hello", id: uid, name: myName});
 api = function (path, body = {}) {
   if (path === "answer" || path === "act") body = {...body, move: S.move};
-  if (path === "load") local = null;
+  if (path === "load") { local = null; forgetFeed(); }
   send({type: "req", path, body});
 };
 
@@ -22,6 +22,7 @@ function show(view) {
   document.body.dataset.view = view;
   drawNav();
   scrollTo(0, 0);
+  if ($("#log")) $("#log").scrollTop = 1e9;
 }
 function drawNav() {
   $("#nav").innerHTML = S ? VIEWS.map(([k, l]) => `<button class="${document.body.dataset.view === k ? "on" : ""}" onclick="show('${k}')">${l}</button>`).join("") : "";
@@ -36,7 +37,7 @@ function closeLocal() {
 
 /* ---------- accueil et salon ---------- */
 function home(message = "") {
-  local = "home"; S = null; lobby = null;
+  local = "home"; S = null; lobby = null; forgetFeed();
   $("#app").innerHTML = ""; drawNav();
   modal(`<h2>Mars</h2>${message ? `<p>${esc(message)}</p>` : ""}<div class="opts">
     <input id="me" placeholder="Votre nom" maxlength="20" value="${esc(myName)}">
@@ -90,6 +91,7 @@ function drawLobby() {
   modal(`<h2>Salon — ${lobby.players.length} joueur(s) sur 5</h2>${lobby.host ? invite() : ""}${list}<div class="opts">${lobby.host ? `
     <label><input type="checkbox" ${options.prelude ? "checked" : ""} onchange="options.prelude=this.checked"> Avec les préludes</label>
     <label><input type="checkbox" ${options.draft ? "checked" : ""} onchange="options.draft=this.checked"> Draft des cartes</label>
+    ${setupHTML()}
     ${banButton()}
     <button class="primary" onclick="startGame()">Commencer la partie</button>
     <button onclick="loadWindow()">📂 Reprendre une sauvegarde</button>` : "<p>En attente de l'hôte…</p>"}
@@ -108,7 +110,8 @@ function showInvite() {
 }
 function startGame() {
   local = "lobby";  // le salon reste affiché si la partie ne peut pas démarrer
-  api("new", {...options, banned: [...banned]});
+  forgetFeed();
+  api("new", {...options, banned: [...banned], ...setupBody()});
 }
 
 /* ---------- sauvegardes (sur le téléphone hôte) ---------- */
@@ -129,14 +132,6 @@ newGameScreen = function () {
   if (S.over || confirm("Retourner au salon ? La partie non sauvegardée sera perdue.")) api("quit");
 };
 
-/* ---------- journal ---------- */
-function openLog() { local = "log"; drawLog(true); }
-function drawLog(toEnd) {
-  const old = $("#logwindow"), keep = old && !toEnd && old.scrollTop + old.clientHeight < old.scrollHeight - 20 ? old.scrollTop : null;
-  modal(`<h2>Journal</h2>${moneyToggle()}<div id="logwindow">${logHTML()}</div><button class="primary" onclick="closeLocal()">Fermer</button>`);
-  $("#logwindow").scrollTop = keep ?? 1e9;
-}
-
 /* ---------- messages reçus ---------- */
 function onNative(msg) {
   if (msg.type === "connected") {
@@ -148,7 +143,7 @@ function onNative(msg) {
     lobby = msg;
     if (!S && local !== "load") drawLobby();
   } else if (msg.type === "state") {
-    const s = msg.data, same = S && S.move === s.move && S.decision && s.decision && S.decision.title === s.decision.title;
+    const prev = S, s = msg.data, same = S && S.move === s.move && S.decision && s.decision && S.decision.title === s.decision.title;
     S = s;
     if (!same) { picks = []; peek = false; }
     if (local === "home" || local === "lobby") local = null;
@@ -158,11 +153,11 @@ function onNative(msg) {
     else if (S.decision?.kind === "space") show("board");
     wasMine = mine;
     render();
+    celebrate(prev);
   } else if (msg.type === "quit") {
-    S = null; wasMine = false; $("#app").innerHTML = ""; drawNav();
+    S = null; wasMine = false; $("#app").innerHTML = ""; drawNav(); forgetFeed();
   } else if (msg.type === "catalog") {
-    catalog = msg.cards;
-    drawBans();
+    gotCatalog(msg);
   } else if (msg.type === "saves") {
     if (local === "load") drawSaves(msg.saves);
   } else if (msg.type === "saved") {
@@ -186,17 +181,16 @@ render = function () {
   if (!S) return;
   const y = scrollY;
   baseRender();
-  if (local === "log") drawLog();
   const me = S.players[S.viewer], header = $("#app > header");
   header.insertAdjacentHTML("beforeend", `<div class="myres">${Object.entries(RES).map(([k, [name, icon]]) => `<div title="${name}">${icon}<b>${me.res[k]}</b><span class="prod">${me.prod[k] >= 0 ? "+" : ""}${me.prod[k]}</span></div>`).join("")}</div>`);
   const mine = !S.over && !!(S.decision || S.actions.length);
   const others = S.waiting.filter(n => n !== me.name);
   let note = mine ? (S.decision ? "À vous de choisir" : "À vous de jouer") : S.over ? "" : "En attente de " + (others.join(", ") || S.players[S.turn].name);
   if (S.offline.length) note += ` · Déconnecté : ${S.offline.join(", ")}`;
-  header.insertAdjacentHTML("beforeend", `<div class="tools"><button onclick="openLog()">📜 Journal</button>${S.host ? '<button onclick="saveWindow()">💾 Sauvegarder</button>' : ""}</div>`);
   if (note) header.insertAdjacentHTML("afterend", `<div class="notice ${mine ? "mine" : ""}">${esc(note)}</div>`);
   $("#side").insertAdjacentHTML("beforeend", `<div class="game-buttons">${S.host ? '<button onclick="showInvite()">Code / QR</button><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="newGameScreen()">Retour au salon</button>' : '<button onclick="confirm(\'Quitter la partie ?\') && leave()">Quitter</button>'}</div>`);
   drawNav();
+  fitHeader();  // la barre a grandi avec les ressources : les bulles se placent dessous
   scrollTo(0, y);
 };
 
@@ -216,4 +210,7 @@ addEventListener("touchend", e => {
   if (next) show(next[0]);
 }, {passive: true});
 
+
+/* dans le salon, les réglages se redessinent avec le salon */
+redrawSetup = function () { if (local === "lobby" && lobby?.host) drawLobby(); };
 if (window.Native) home();

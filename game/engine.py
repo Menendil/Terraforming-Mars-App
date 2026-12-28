@@ -71,7 +71,8 @@ class Player:
 
 
 class Game:
-    def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=()):
+    def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=(),
+                 map="Tharsis", goals="map"):
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
         self.parallel = parallel  # un écran par joueur : les choix indépendants se font en même temps
@@ -80,7 +81,13 @@ class Game:
         self.solo = len(self.players) == 1
         self.prelude = prelude
         self.draft = draft and not self.solo
-        self.board = load("maps")[0]
+        maps = {m["name"]: m for m in load("maps")}
+        chance = random.Random(f"mise-en-place {seed}")  # à part : ne change pas la pioche
+        if map == "random":
+            map = chance.choice(sorted(maps))
+        if map not in maps:
+            raise ValueError("Carte de Mars inconnue")
+        self.board = maps[map]
         width = max(self.board["rows"])
         self.cells = {}
         for s in self.board["spaces"]:
@@ -89,7 +96,8 @@ class Game:
                                    tile=None, owner=None, claimed=None)
         self.colonies = []  # villes hors de Mars : {name, owner}
         objectives = load("objectifs")
-        self.milestones, self.awards = objectives["milestones"], objectives["awards"]
+        self.milestones, self.awards = (self.pick_goals(objectives, kind, goals, chance)
+                                        for kind in ("milestones", "awards"))
         self.claimed, self.funded = {}, {}
         self.temperature, self.oxygen, self.oceans = -30, 0, 0
         banned = set(banned)
@@ -115,11 +123,23 @@ class Game:
         self.active = 0
         self.over = False
         self.stage = "setup"
-        self.log = []
-        self.money_log = []  # M€ de chaque joueur au moment de chaque ligne du journal
+        self.log = []          # journal : une entrée par action, avec ce qu'elle a changé
         self.queue = deque()   # fonctions ou Decision à traiter, dans l'ordre
         self._front = None     # tâches ajoutées par la tâche en cours
+        self._seen = self.snapshot()
         self.setup()
+
+    def pick_goals(self, objectives, kind, goals, chance):
+        """goals : "map" (ceux de la carte), "random", ou {milestones: [...], awards: [...]}."""
+        every = objectives[kind]
+        if goals == "random":
+            return chance.sample(every, 5)
+        if isinstance(goals, dict):
+            chosen = [g for g in every if g["name"] in goals.get(kind, [])]
+            if len(chosen) != 5:
+                raise ValueError("Choisissez exactement 5 jalons et 5 récompenses")
+            return chosen
+        return [g for g in every if g["map"] == self.board["name"]]
 
     # ------------------------------------------------------------------ file
     def push(self, item):
@@ -145,9 +165,11 @@ class Game:
         while True:
             while self.queue:
                 if isinstance(self.queue[0], Decision):
+                    self.flush()
                     return
                 self._collect(self.queue.popleft())
             if self.over or not self.advance():
+                self.flush()
                 return
 
     def pending(self):
@@ -190,9 +212,40 @@ class Game:
         self.ask(player, title, [{"label": lbl, "run": fn} for lbl, fn in options],
                  lambda chosen: chosen[0]["run"]())
 
-    def note(self, text):
-        self.log.append(text)
-        self.money_log.append([p.res["megacredits"] for p in self.players])
+    def snapshot(self):
+        players = [{"res": dict(p.res), "prod": dict(p.prod), "tr": p.tr, "cards": len(p.hand)}
+                   for p in self.players]
+        world = {k: getattr(self, k) for k in LIMITS}
+        return players, world, {c["id"]: c["tile"] for c in self.cells.values()}
+
+    def flush(self):
+        """Attribue à la dernière entrée du journal tout ce qui a changé depuis le précédent relevé."""
+        now = self.snapshot()
+        before, self._seen = self._seen, now
+        if not self.log:
+            return
+        entry = self.log[-1]
+
+        def add(target, key, amount):
+            if amount:
+                target[key] = target.get(key, 0) + amount
+        for i, (old, new) in enumerate(zip(before[0], now[0])):
+            if old == new:
+                continue
+            d = entry["d"].setdefault(str(i), {})
+            for group in ("res", "prod"):
+                for k in RES:
+                    add(d.setdefault(group, {}), k, new[group][k] - old[group][k])
+            add(d, "tr", new["tr"] - old["tr"])
+            add(d, "cards", new["cards"] - old["cards"])
+        for k in LIMITS:
+            add(entry["g"], k, now[1][k] - before[1][k])
+        entry["c"] += [k for k, tile in now[2].items() if tile != before[2][k]]
+
+    def note(self, text, p=None, kind="info", card=None):
+        self.flush()
+        self.log.append({"n": len(self.log), "t": text, "p": None if p is None else p.index,
+                         "k": kind, "card": card, "d": {}, "g": {}, "c": []})
 
     # ------------------------------------------------------------ mise en place
     def setup(self):
@@ -283,10 +336,10 @@ class Game:
         for p in self.players:
             corp = chosen[p.index]["corp"]
             p.corp = corp
+            self.note(f"{p.name} joue {corp['name']}", p, "corp", corp["name"])
             p.res["megacredits"] = corp["startingMegaCredits"]
             p.hand += chosen[p.index]["cards"]
             p.res["megacredits"] -= 3 * len(chosen[p.index]["cards"])
-            self.note(f"{p.name} joue {corp['name']}")
             self.later(self.put_in_play, p, corp)
             self.later(self.corp_first_action, p, corp)
         for p in self.players:
@@ -384,6 +437,9 @@ class Game:
         index = p.index if p else None
 
         def free(c):
+            # Case « océan à 6 M€ » (Hellas) : il faut pouvoir payer.
+            if p and "ocean" in c["bonus"] and self.oceans < 9 and self.money(p) < 6:
+                return False
             return (c["tile"] is None and not c.get("reserved")
                     and c["claimed"] in (None, index))
         cells = [c for c in self.cells.values() if free(c)]
@@ -391,7 +447,8 @@ class Game:
             return [c for c in cells if c["kind"] == "ocean"]
         land = [c for c in cells if c["kind"] != "ocean"]
         if where == "volcanic":
-            return [c for c in land if c["kind"] == "volcanic"]
+            volcanic = [c for c in self.cells.values() if c["kind"] == "volcanic"]
+            return [c for c in land if c["kind"] == "volcanic" or not volcanic]
         if where == "city":
             return [c for c in land if not any(n["tile"] in ("city", "capital")
                                                for n in self.neighbours(c))]
@@ -426,15 +483,19 @@ class Game:
         self.place(p, "greenery", spaces, "Posez une forêt")
 
     def put_tile(self, p, cell, tile):
+        labels = {"ocean": "un océan", "city": "une ville", "greenery": "une forêt"}
+        self.note(f"{p.name} pose {labels.get(tile, 'une tuile spéciale')}", p, tile)
         cell["tile"] = tile
         cell["owner"] = None if tile == "ocean" else p.index
         cell["claimed"] = None
-        labels = {"ocean": "un océan", "city": "une ville", "greenery": "une forêt"}
-        self.note(f"{p.name} pose {labels.get(tile, 'une tuile spéciale')}")
         if self.stage != "final_greenery":
             for b in cell["bonus"]:
                 if b == "card":
                     p.hand += self.draw(1)
+                elif b == "ocean":
+                    if self.oceans < 9:
+                        self.pay(p, 6)
+                        self.later(self.place_ocean, p)
                 else:
                     p.res[b] += 1
         else:
@@ -626,7 +687,7 @@ class Game:
         def hit(q):
             if q is not None:
                 q.prod[res] -= n
-                self.note(f"{q.name} perd {n} production de {FR[res]}")
+                self.note(f"{q.name} perd {n} production de {FR[res]}", q, "attack")
         self.choose(p, f"Qui perd {n} production de {FR[res]} ?",
                     [(q.name if q else "Adversaire neutre", lambda q=q: hit(q))
                      for q in self.production_targets(p, res, n)])
@@ -639,7 +700,7 @@ class Game:
         def hit(q):
             lost = min(n, q.res["plants"])
             q.res["plants"] -= lost
-            self.note(f"{q.name} perd {lost} plantes")
+            self.note(f"{q.name} perd {lost} plantes", q, "attack")
         options = [(f"{q.name} : -{min(n, q.res['plants'])} plantes", lambda q=q: hit(q))
                    for q in self.plant_targets(p) if q is not p]
         if options:
@@ -788,18 +849,18 @@ class Game:
         pay = self.payment(p, self.cost(p, card), "building" in tags, "space" in tags, reserve, wanted)
         if pay is None or not self.can_play(p, card):
             raise ValueError("Carte injouable ou paiement insuffisant")
+        self.note(f"{p.name} joue {card['name']}", p, "play", card["name"])
         self.spend(p, pay)
         p.hand.pop(index)
         p.next_discount = p.next_bonus = 0
-        self.note(f"{p.name} joue {card['name']}")
         self.put_in_play(p, card)
 
     def play_prelude(self, p, card):
         if not self.can_play(p, card, free_cost=True):
+            self.note(f"{p.name} ne peut pas jouer {card['name']} : +15 M€", p, "prelude", card["name"])
             p.res["megacredits"] += 15
-            self.note(f"{p.name} ne peut pas jouer {card['name']} : +15 M€")
             return
-        self.note(f"{p.name} joue le prélude {card['name']}")
+        self.note(f"{p.name} joue le prélude {card['name']}", p, "prelude", card["name"])
         self.put_in_play(p, card)
         owed = -card.get("startingMegaCredits", 0)
         if owed > 0:
@@ -874,7 +935,7 @@ class Game:
         import special
         card = next(c for c in p.played if c["name"] == name)
         p.used.add(name)
-        self.note(f"{p.name} utilise {name}")
+        self.note(f"{p.name} utilise {name}", p, "action", name)
         if name in special.ACTIONS:
             special.ACTIONS[name][1](self, p, card)
         else:
@@ -903,16 +964,16 @@ class Game:
         import special
         if key == "sell":
             def sell(sel):
+                self.note(f"{p.name} vend {len(sel)} brevet(s)", p, "sell")
                 for o in sel:
                     p.hand.remove(o["card"])
                     self.discard.append(o["card"])
                 p.res["megacredits"] += len(sel)
-                self.note(f"{p.name} vend {len(sel)} brevet(s)")
             self.ask(p, "Vendez des cartes (1 M€ chacune)", [{"card": c} for c in p.hand],
                      sell, 1, len(p.hand), kind="cards")
             return
+        self.note(f"{p.name} : projet standard {STANDARDS[key][0]}", p, "standard")
         self.pay(p, self.standard_cost(p, key))
-        self.note(f"{p.name} : projet standard {STANDARDS[key][0]}")
         special.on_standard(self, p, key)
         if key == "power":
             p.prod["energy"] += 1
@@ -943,6 +1004,36 @@ class Game:
             return sum(c["owner"] == p.index and c["tile"] != "ocean" for c in self.cells.values())
         if kind == "tr":
             return p.tr
+        wild = self.stage == "actions" and p.index == self.active
+        in_play = [c for c in p.played if c["type"] != "event"]
+        mine = [c for c in self.cells.values() if c["owner"] == p.index and c["tile"] not in (None, "ocean")]
+        if kind == "distinct_tags":
+            found = {t for c in in_play for t in c.get("tags", [])}
+            return len(found - {"wild"}) + (p.tags("wild") if wild else 0)
+        if kind == "bio_tags":
+            return sum(p.tags(t) for t in ("plant", "microbe", "animal")) + (p.tags("wild") if wild else 0)
+        if kind == "with_requirements":
+            return sum(bool(c.get("requirements")) for c in in_play if c["type"] in ("automated", "active"))
+        if kind == "bottom_tiles":
+            return sum(c["row"] >= 7 for c in mine)
+        if kind == "south_tiles":
+            return sum(c["row"] >= 5 for c in mine)
+        if kind == "shore_tiles":
+            return sum(any(n["tile"] == "ocean" for n in self.neighbours(c)) for c in mine)
+        if kind == "all_productions":
+            return sum(p.prod[r] > 0 for r in RES)
+        if kind == "best_production":
+            return max(p.prod.values())
+        if kind == "project_cards":
+            return sum(c["type"] in ("automated", "active") for c in p.played)
+        if kind == "green_cards":
+            return sum(c["type"] == "automated" for c in p.played)
+        if kind == "expensive_cards":
+            return sum(c["type"] in ("automated", "active") and c.get("cost", 0) >= 20 for c in p.played)
+        if kind == "events":
+            return p.events()
+        if kind == "card_resources":
+            return sum(p.card_resources(c) for c in p.played if c.get("resourceType"))
         if kind == "hand":
             return len(p.hand)
         raise ValueError(f"Compteur inconnu : {counter}")
@@ -957,15 +1048,15 @@ class Game:
                 and self.money(p) >= AWARD_COSTS[len(self.funded)])
 
     def claim(self, p, i):
+        self.note(f"{p.name} revendique le jalon {self.milestones[i]['name']}", p, "milestone")
         self.pay(p, 8)
         self.claimed[i] = p.index
-        self.note(f"{p.name} revendique le jalon {self.milestones[i]['name']}")
 
     def fund_award(self, p, i, free=False):
+        self.note(f"{p.name} finance la récompense {self.awards[i]['name']}", p, "award")
         if not free:
             self.pay(p, AWARD_COSTS[len(self.funded)])
         self.funded[i] = p.index
-        self.note(f"{p.name} finance la récompense {self.awards[i]['name']}")
 
     # --------------------------------------------------------------- tour de jeu
     def turn_actions(self):
@@ -1000,7 +1091,7 @@ class Game:
         p, kind = self.players[self.active], action["type"]
         if kind == "pass":
             p.passed = True
-            self.note(f"{p.name} passe")
+            self.note(f"{p.name} passe", p, "pass")
             self.next_turn()
         elif kind == "end":
             self.next_turn()
@@ -1011,9 +1102,11 @@ class Game:
                 elif kind == "standard":
                     self.standard(p, action["key"])
                 elif kind == "plants":
+                    self.note(f"{p.name} convertit ses plantes en forêt", p, "greenery")
                     p.res["plants"] -= self.plant_cost(p)
                     self.later(self.place_greenery, p)
                 elif kind == "heat":
+                    self.note(f"{p.name} augmente la température avec sa chaleur", p, "heat")
                     p.res["heat"] -= 8
                     self.raise_global(p, "temperature", 1)
                 elif kind == "card":
@@ -1065,6 +1158,8 @@ class Game:
             p.actions_done += 1
 
     def production(self):
+        end = (self.generation >= self.last_generation) if self.solo else self.terraformed()
+        self.note("Derniers revenus" if end else f"— Génération {self.generation + 1} : revenus —", kind="income")
         for p in self.players:
             p.res["heat"] += p.res["energy"]
             p.res["energy"] = 0
@@ -1073,7 +1168,6 @@ class Game:
                 p.res[r] += p.prod[r]
             p.passed, p.actions_done, p.tr_raised = False, 0, False
             p.used = set()
-        end = (self.generation >= self.last_generation) if self.solo else self.terraformed()
         if end:
             self.stage = "final_greenery"
             for i in range(len(self.players)):
@@ -1082,7 +1176,6 @@ class Game:
         self.generation += 1
         self.first = (self.first + 1) % len(self.players)
         self.stage = "research"
-        self.note(f"— Génération {self.generation} —")
         order = [self.players[(self.first + i) % len(self.players)] for i in range(len(self.players))]
 
         def buy(hands=None):
@@ -1103,11 +1196,11 @@ class Game:
             cards = self.draw(4)
 
         def then(sel):
+            self.note(f"{p.name} achète {len(sel)} carte(s)", p, "buy")
             for o in sel:
                 self.pay(p, 3)
                 p.hand.append(o["card"])
             self.discard += [c for c in cards if all(o["card"] is not c for o in sel)]
-            self.note(f"{p.name} achète {len(sel)} carte(s)")
         self.ask(p, f"{p.name} : achetez des cartes (3 M€ chacune)", [{"card": c} for c in cards],
                  then, 0, min(4, self.money(p) // 3), kind="cards", parallel=self.parallel)
 
@@ -1124,7 +1217,7 @@ class Game:
 
     def finish(self):
         self.over = True
-        self.note("Fin de la partie")
+        self.note("Fin de la partie", kind="end")
 
     # -------------------------------------------------------------------- score
     def card_points(self, p, card):

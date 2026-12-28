@@ -15,9 +15,9 @@ def choose_randomly(g, rng):
     return False
 
 
-def random_game(seed, players, prelude=True, draft=False):
+def random_game(seed, players, prelude=True, draft=False, map="Tharsis", goals="map"):
     rng = random.Random(seed)
-    g = Game(players, seed=seed, prelude=prelude, draft=draft)
+    g = Game(players, seed=seed, prelude=prelude, draft=draft, map=map, goals=goals)
     for _ in range(20000):
         if g.over:
             return g
@@ -81,7 +81,9 @@ if __name__ == "__main__":
         print(f"{len(players)} joueur(s) : toutes les cartes jouées sans erreur")
     played = set()
     for seed in range(n):
-        g = random_game(seed, list("ABCDE"[:1 + seed % 5]), prelude=seed % 5 != 0, draft=seed % 3 == 0)
+        g = random_game(seed, list("ABCDE"[:1 + seed % 5]), prelude=seed % 5 != 0, draft=seed % 3 == 0,
+                        map=("Tharsis", "Hellas", "Elysium")[seed % 7 % 3],
+                        goals="random" if seed % 4 == 1 else "map")
         for p in g.players:
             g.score(p)
             played |= {c["name"] for c in p.played}

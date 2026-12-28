@@ -7,11 +7,14 @@ async function api(path, body) {
   const r = await fetch("/api/" + path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
   const data = await r.json();
   if (!r.ok) return alert(data.error);
+  if (path === "new" || path === "load") forgetFeed();
+  const prev = S;
   S = data.none ? null : data;
   picks = []; peek = false;
   // En partie à deux, on cache l'écran quand la main change de joueur.
   if (S && !S.solo && !S.over) { if (seen !== null && seen !== S.viewer) { veil = true; tab = "hand"; clearTimeout(veilTimer); veilTimer = setTimeout(() => { veil = false; renderOverlay(); }, 1000); } seen = S.viewer; }
   render();
+  celebrate(prev);
 }
 const act = ({auto, usable, ...action}) => {
   // Passer et finir son tour sont définitifs : on demande confirmation.
@@ -47,12 +50,13 @@ const RES = {
 };
 
 /* ---------- illustrations des cartes (générées, une variante par nom) ---------- */
+let artSeq = 0;
 function art(c) {
   let h = 0; for (const ch of c.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const r = n => (h = (h * 1103515245 + 12345) >>> 0) % n;
   const main = c.tags[0] || (c.type === "event" ? "event" : "building");
   const sky = {space:["#0b1030","#3a2a66"], jovian:["#120f2a","#6b3a2a"], science:["#1d2150","#4b7bb0"], plant:["#7fc7d9","#e6f2b8"], animal:["#86c5e8","#f4e7b5"], microbe:["#12352c","#4f9a5a"], power:["#2a1244","#b0508a"], earth:["#071a3a","#1f5a96"], city:["#f29a63","#5a2d4e"], building:["#f4b183","#9b4a3a"], wild:["#333","#777"], event:["#3a0d10","#e2662f"]}[main];
-  const id = "g" + h.toString(36);
+  const id = "g" + h.toString(36) + "-" + ++artSeq;
   let s = `<svg class="art" viewBox="0 0 170 74" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient></defs><rect width="170" height="74" fill="url(#${id})"/>`;
   if (["space","jovian","earth","science","power","event"].includes(main)) for (let i = 0; i < 16; i++) s += `<circle cx="${r(170)}" cy="${r(45)}" r="${1 + r(2) / 2}" fill="#fff" opacity=".7"/>`;
   const x = 45 + r(80);
@@ -235,7 +239,11 @@ function goalIcon(counter) {
   if (kind === "tag") return tagIcon(arg);
   if (kind === "production") return prodBox(resIcon(arg));
   if (kind === "resource") return arg.split("+").map(r => resIcon(r)).join("");
-  return {tr: ICON.tr, cities: ICON.city, greeneries: ICON.greenery, tiles: ICON.tile, hand: ICON.card}[kind] || ICON.resource;
+  const other = {distinct_tags: TAG.wild.replace("<svg ", '<svg class="ic" '), bio_tags: tagIcon("plant") + tagIcon("animal"),
+    with_requirements: ICON.temperature, bottom_tiles: ICON.tile, south_tiles: ICON.tile, shore_tiles: ICON.ocean,
+    all_productions: prodBox(ICON.resource), best_production: prodBox(ICON.resource), project_cards: ICON.card,
+    green_cards: ICON.card, expensive_cards: resIcon("megacredits", "20"), events: tagIcon("event"), card_resources: ICON.resource};
+  return other[kind] || {tr: ICON.tr, cities: ICON.city, greeneries: ICON.greenery, tiles: ICON.tile, hand: ICON.card}[kind] || ICON.resource;
 }
 
 const KIND = {automated: "Automatisée", active: "Active", event: "Événement", prelude: "Prélude", corporation: "Corporation"};
@@ -268,7 +276,24 @@ function chip(c) {
   return `<button class="chip ${c.type}" onclick="zoom(${i})" title="Voir la carte"><span class="tg">${tagRow(c)}</span><span>${esc(c.name)}</span>${pts}</button>`;
 }
 function zoom(i) { $("#zoom").innerHTML = i == null ? "" : cardHTML(zoomed[i]); }
+/* Cartes bleues et corporations : ce qui reste actif toute la partie. */
+function lasting(c) {
+  const b = c.behavior || {};
+  return c.type === "active" || c.hasAction || c.cardDiscount || SPECIAL_ICONS[c.name] && !oneShot(c)
+    || b.steelValue || b.titaniumValue || b.greeneryDiscount || /Effet/.test(c.text);
+}
+const effectCards = p => (p.corpCard ? [p.corpCard] : []).concat(p.played.filter(c => c.type !== "event" && c.type !== "corporation")).filter(lasting);
+function effectTile(c) {
+  const i = zoomed.push(c) - 1;
+  return `<div class="effect ${c.type}" onclick="zoom(${i})"><b>${esc(c.name)}</b>${c.resources != null ? `<small>● ${c.resources}</small>` : ""}
+    <div class="fx">${iconsHTML(c)}</div><p>${esc(c.text)}</p></div>`;
+}
 function reminder(p) {
+  const active = effectCards(p);
+  const effects = active.length ? `<h3 class="sep">Effets et actions en jeu</h3><div class="effects">${active.map(effectTile).join("")}</div>` : "";
+  return effects + greenReminder(p);
+}
+function greenReminder(p) {
   const cards = p.played.filter(oneShot);
   if (!cards.length) return "";
   const points = cards.reduce((n, c) => n + (c.victoryPoints == null ? 0 : c.points), 0);
@@ -316,30 +341,211 @@ function loadGame(i) {
   api("load", {name: saves[i].name});
 }
 
-/* ---------- journal ---------- */
+/* ---------- mémoire de l'appareil ---------- */
 const memory = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* sans mémoire : tant pis */ } },
 };
-let showMoney = memory.get("showMoney") === "1";
-const moneyToggle = () => `<label class="moneytoggle"><input type="checkbox" ${showMoney ? "checked" : ""} onchange="setMoney(this.checked)"> Afficher l'argent (M€)</label>`;
-function setMoney(on) {
-  showMoney = on; memory.set("showMoney", on ? "1" : "0");
-  render();
+
+/* ---------- journal : chaque entrée dit ce qu'elle a changé ---------- */
+const KIND_ICON = () => ({corp: "🏢", play: "🃏", prelude: "🚀", action: "⚡", sell: "💰", standard: "🏗️", milestone: "🏆",
+  award: "🥇", pass: "⏭️", heat: ICON.temperature, greenery: ICON.greenery, city: ICON.city, capital: ICON.city,
+  ocean: ICON.ocean, attack: "💥", buy: ICON.card, income: "📈", end: "🏁", info: "ℹ️"});
+const kindIcon = k => KIND_ICON()[k] || ICON.tile;
+const signed = n => (n > 0 ? "+" : "−") + Math.abs(n);
+const delta = (n, inner) => `<span class="delta ${n > 0 ? "up" : "down"}">${signed(n)}${inner}</span>`;
+function playerChanges(d) {
+  const prod = Object.keys(RES).filter(r => d.prod?.[r]).map(r => delta(d.prod[r], resIcon(r))).join("");
+  return (prod ? `<span class="prod" title="Revenus (production)">${prod}</span>` : "")
+    + Object.keys(RES).filter(r => d.res?.[r]).map(r => delta(d.res[r], resIcon(r))).join("")
+    + (d.tr ? delta(d.tr, ICON.tr) : "") + (d.cards ? delta(d.cards, ICON.card) : "");
 }
-function logHTML() {
-  const names = S.players.map((p, i) => [esc(p.name), i]).sort((a, b) => b[0].length - a[0].length);
-  return S.log.map((line, n) => {
-    if (line.startsWith("—")) return `<div class="logline gen">${esc(line)}${money(n)}</div>`;
-    let text = esc(line);
-    const who = names.find(([name]) => text.startsWith(name));
-    if (who) text = `<b style="color:${COLORS[who[1]]}">${who[0]}</b>` + text.slice(who[0].length);
-    return `<div class="logline">${text}${money(n)}</div>`;
+function changesHTML(e) {
+  const world = [["temperature", " °C", ICON.temperature], ["oxygen", " %", ICON.oxygen], ["oceans", "", ICON.ocean]]
+    .filter(([k]) => e.g[k]).map(([k, unit, icon]) => delta(e.g[k], unit + icon)).join("");
+  const rows = Object.entries(e.d).map(([i, d]) => {
+    const body = playerChanges(d);
+    return body && `<span class="who">${+i === e.p ? "" : `<b style="color:${COLORS[i]}">${esc(S.players[i].name)}</b>`}${body}</span>`;
   }).join("");
+  return (world ? `<span class="who">${world}</span>` : "") + rows;
 }
-function money(n) {
-  if (!showMoney || !S.money[n]) return "";
-  return `<span class="wallet">${S.money[n].map((m, i) => `<span style="color:${COLORS[i]}" title="${esc(S.players[i].name)}">${m} M€</span>`).join("")}</span>`;
+const entryColor = e => e.p == null ? "var(--muted)" : COLORS[e.p];
+const logHTML = () => S.log.map(e => `<div class="logline ${e.k}" style="--pc:${entryColor(e)}" onclick="replay(${e.n})">
+  <span class="ki">${kindIcon(e.k)}</span><div><span>${esc(e.t)}</span><div class="changes">${changesHTML(e)}</div></div></div>`).join("");
+
+const publicCards = () => S.players.flatMap(p => (p.corpCard ? [p.corpCard] : []).concat(p.played)).concat(S.hand);
+/* Toucher une ligne du journal ou une bulle rejoue l'action : effets, carte et cases concernées. */
+function replay(n) {
+  const e = S.log.find(x => x.n === n);
+  if (!e) return;
+  const card = e.card && publicCards().find(c => c.name === e.card);
+  const map = e.c.length ? boardSVG(e.c).replace('id="board"', 'class="miniboard"').replace(/id="(planet|land|sea)"/g, 'id="$1-m"').replace(/url\(#(planet|land|sea)\)/g, "url(#$1-m)").replace(/onclick="answer[^"]*"/g, "") : "";
+  $("#zoom").innerHTML = `<div class="detail" style="--pc:${entryColor(e)}"><h3><span class="ki">${kindIcon(e.k)}</span> ${esc(e.t)}</h3>
+    <div class="changes big">${changesHTML(e)}</div>${map}${card ? cardHTML(card) : ""}<small>Touchez pour fermer</small></div>`;
+}
+
+/* ---------- bulles : le fil des actions ---------- */
+let feedSeen = null, feedQueue = [], feedTimer = null;
+function forgetFeed() {
+  feedSeen = null; feedQueue = [];
+  const box = $("#feed");
+  if (box) box.innerHTML = "";
+}
+function bubbleHTML(e) {
+  return `<span class="ki">${kindIcon(e.k)}</span><div><span>${esc(e.t)}</span><div class="changes">${changesHTML(e)}</div></div>`;
+}
+function popBubble() {
+  const n = feedQueue.shift();
+  if (n === undefined) { feedTimer = null; return; }
+  const e = S && S.log.find(x => x.n === n);
+  if (e) {
+    let box = $("#feed");
+    if (!box) document.body.append(box = Object.assign(document.createElement("div"), {id: "feed"}));
+    const b = Object.assign(document.createElement("div"), {className: "bubble " + e.k, innerHTML: bubbleHTML(e)});
+    b.dataset.n = n;
+    b.style.setProperty("--pc", entryColor(e));
+    b.onclick = () => { b.remove(); replay(n); };
+    box.append(b);
+    while (box.children.length > 3) box.firstChild.remove();
+    setTimeout(() => b.classList.add("gone"), 5200);
+    setTimeout(() => b.remove(), 5700);
+  }
+  feedTimer = setTimeout(popBubble, 450);
+}
+const fresh = new Map();   // case -> heure à laquelle la tuile vient d'être posée
+/* Met dans la file les entrées nouvelles ; met à jour les bulles dont les effets se complètent. */
+function feed() {
+  const sig = e => JSON.stringify([e.t, e.d, e.g, e.c]);
+  const same = feedSeen && S.log.every(e => !feedSeen.has(e.n) || JSON.parse(feedSeen.get(e.n))[0] === e.t)
+    && (S.log.at(-1)?.n ?? -1) >= Math.max(-1, ...feedSeen.keys());
+  if (!same) {
+    forgetFeed();
+    feedSeen = new Map(S.log.map(e => [e.n, sig(e)]));
+    return false;
+  }
+  for (const e of S.log) {
+    const old = feedSeen.get(e.n);
+    if (old === sig(e)) continue;
+    feedSeen.set(e.n, sig(e));
+    for (const id of e.c) fresh.set(id, Date.now());
+    const shown = document.querySelector(`#feed [data-n="${e.n}"]`);
+    if (shown) shown.innerHTML = bubbleHTML(e);
+    else if (!feedQueue.includes(e.n)) feedQueue.push(e.n);
+  }
+  feedQueue = feedQueue.slice(-6);
+  if (!feedTimer) popBubble();
+  return true;
+}
+
+/* ---------- ressources, production, température... qui s'envolent ---------- */
+function float(el, html, up, wait) {
+  if (!el || !el.offsetParent && getComputedStyle(el).position !== "fixed") return;
+  setTimeout(() => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.bottom < 0 || r.top > innerHeight) return;
+    const f = Object.assign(document.createElement("div"), {className: "float " + (up ? "up" : "down"), innerHTML: html});
+    f.style.left = Math.min(innerWidth - 40, Math.max(40, r.left + r.width / 2)) + "px";
+    f.style.top = r.top + r.height / 2 + "px";
+    document.body.append(f);
+    el.classList.remove("bump");
+    void el.offsetWidth;
+    el.classList.add("bump");
+    setTimeout(() => f.remove(), 2200);
+  }, wait);
+}
+function animate(prev) {
+  let wait = 0;
+  const show = (el, n, inner) => { float(el, signed(n) + inner, n > 0, wait); wait += 90; };
+  const header = $("#app > header");
+  if (!header) return;
+  const gauges = header.querySelectorAll(".gauge");
+  if (S.temperature !== prev.temperature) show(gauges[0], S.temperature - prev.temperature, " °C" + ICON.temperature);
+  if (S.oxygen !== prev.oxygen) show(gauges[1], S.oxygen - prev.oxygen, " %" + ICON.oxygen);
+  if (S.oceans !== prev.oceans) show(header.querySelector(".seas"), S.oceans - prev.oceans, ICON.ocean);
+  S.players.forEach((p, i) => {
+    const old = prev.players[i], panel = $("#side")?.children[i], mine = i === S.viewer;
+    const top = mine ? header.querySelector(".myres") : null;
+    Object.keys(RES).forEach((r, j) => {
+      const boxes = [top?.children[j], panel?.querySelector(".res").children[j]];
+      for (const [group, html] of [["res", resIcon(r)], ["prod", `<span class="prod">${resIcon(r)}</span>`]]) {
+        const n = p[group][r] - old[group][r];
+        if (n) for (const box of boxes) show(box, n, html);
+      }
+    });
+    if (p.tr !== old.tr) {
+      if (mine) show(header.querySelector(".mytr"), p.tr - old.tr, ICON.tr);
+      show(panel?.querySelector(".tr"), p.tr - old.tr, ICON.tr);
+    }
+  });
+}
+/* À appeler après chaque nouvel état reçu. */
+function celebrate(prev) {
+  if (!S) return forgetFeed();
+  for (const [id, at] of fresh) if (Date.now() - at > 3500) fresh.delete(id);
+  const known = fresh.size, same = feed();
+  if (fresh.size > known) render();   // pour faire « tomber » les nouvelles tuiles
+  if (same && prev && prev.players.length === S.players.length) animate(prev);
+}
+
+/* ---------- carte de Mars, jalons et récompenses ---------- */
+let setup = {map: "Tharsis", goals: "map", milestones: [], awards: []}, goalData = null, picking = null;
+try { Object.assign(setup, JSON.parse(memory.get("setup") || "{}")); } catch { /* réglage illisible : valeurs par défaut */ }
+const goalCount = () => `Jalons ${setup.milestones.length}/5 · récompenses ${setup.awards.length}/5`;
+function setupHTML() {
+  if (!goalData) setTimeout(loadCatalog);
+  const option = (v, label, current) => `<option value="${v}" ${v === current ? "selected" : ""}>${label}</option>`;
+  let preview = "";
+  if (goalData && setup.goals === "map" && setup.map !== "random")
+    preview = ["milestones", "awards"].map(k => goalData[k].filter(g => g.map === setup.map).map(g => esc(g.name)).join(", ")).map((t, i) => `<small>${i ? "🥇" : "🏆"} ${t}</small>`).join("");
+  return `<label class="pickrow">Carte de Mars <select onchange="setSetup('map', this.value)">${["Tharsis", "Hellas", "Elysium"].map(m => option(m, m, setup.map)).join("")}${option("random", "Au hasard", setup.map)}</select></label>
+  <label class="pickrow">Jalons et récompenses <select onchange="setSetup('goals', this.value)">${option("map", "Ceux de la carte", setup.goals)}${option("random", "Au hasard", setup.goals)}${option("custom", "Je choisis", setup.goals)}</select></label>
+  ${setup.goals === "custom" ? `<button class="goalbutton" onclick="openGoals()">${goalCount()}</button>` : preview}`;
+}
+function setSetup(key, value) {
+  setup[key] = value;
+  memory.set("setup", JSON.stringify(setup));
+  redrawSetup();
+  if (key === "goals" && value === "custom") openGoals();
+}
+function setupBody() {
+  const custom = {milestones: setup.milestones, awards: setup.awards};
+  return {map: setup.map, goals: setup.goals === "custom" ? custom : setup.goals};
+}
+function redrawSetup() {
+  const mode = $("#mode");
+  if (!mode) return;
+  const keep = {mode: mode.value, names: [1, 2, 3, 4, 5].map(i => $("#n" + i).value), prelude: $("#prelude").checked, draft: $("#draft").checked};
+  newGameScreen(!!S);
+  $("#mode").value = keep.mode; modeChanged();
+  keep.names.forEach((v, i) => $("#n" + (i + 1)).value = v);
+  $("#prelude").checked = keep.prelude; $("#draft").checked = keep.draft;
+}
+function openGoals() {
+  picking = "goals";
+  if (goalData) drawGoals(); else loadCatalog();
+}
+function drawGoals() {
+  let box = $("#bans");
+  if (!box) document.body.append(box = Object.assign(document.createElement("div"), {id: "bans"}));
+  const scroll = box.querySelector(".banlist")?.scrollTop || 0;
+  box.innerHTML = `<div class="modal"><h2>Jalons et récompenses</h2><p>${goalCount()}</p><div class="banlist">${["milestones", "awards"].map(k => `<h3 class="sep">${k === "awards" ? "Récompenses (5)" : "Jalons (5)"}</h3>` + goalData[k].map(g => `<label><input type="checkbox" ${setup[k].includes(g.name) ? "checked" : ""} ${setup[k].length >= 5 && !setup[k].includes(g.name) ? "disabled" : ""} data-kind="${k}" data-name="${esc(g.name)}" onchange="toggleGoal(this)">
+    <span><b>${esc(g.name)}</b> · ${g.map}<small>${esc(g.desc)}</small></span></label>`).join("")).join("")}</div>
+    <div class="banfoot"><button class="primary" onclick="closeBans()">Terminé</button></div></div>`;
+  box.querySelector(".banlist").scrollTop = scroll;
+}
+function toggleGoal(box) {
+  const list = setup[box.dataset.kind], name = box.dataset.name;
+  setup[box.dataset.kind] = box.checked ? [...list, name] : list.filter(n => n !== name);
+  memory.set("setup", JSON.stringify(setup));
+  for (const b of document.querySelectorAll(".goalbutton")) b.textContent = goalCount();
+  drawGoals();
+}
+function gotCatalog(data) {
+  const first = !goalData;
+  catalog = data.cards; goalData = data.goals;
+  if (picking === "bans") drawBans();
+  if (picking === "goals") drawGoals();
+  if (first) redrawSetup();
 }
 
 /* ---------- cartes bannies ---------- */
@@ -347,8 +553,9 @@ let banned = new Set(), catalog = null, banKind = "corporations";
 try { banned = new Set(JSON.parse(memory.get("banned") || "[]")); } catch { /* liste illisible : on repart de zéro */ }
 const banLabel = () => `🚫 Cartes bannies (${banned.size})`;
 const banButton = () => `<button class="banbutton" onclick="openBans()">${banLabel()}</button>`;
-let loadCatalog = async () => { catalog = await (await fetch("/api/catalog")).json(); drawBans(); };
+let loadCatalog = async () => gotCatalog(await (await fetch("/api/catalog")).json());
 function openBans() {
+  picking = "bans";
   if (catalog) drawBans(); else loadCatalog();
 }
 function drawBans() {
@@ -376,12 +583,12 @@ function toggleBan(box) {
   saveBans();
 }
 function clearBans() { banned.clear(); saveBans(); drawBans(); }
-function closeBans() { $("#bans").remove(); saveBans(); }
+function closeBans() { $("#bans").remove(); picking = null; saveBans(); }
 
 /* ---------- plateau ---------- */
 const BONUS = {steel: "steel", titanium: "titanium", plants: "plants", card: null, heat: "heat"};
-function boardSVG() {
-  const d = S.decision, targets = d && d.kind === "space" ? d.options.map(o => o.space) : [];
+function boardSVG(hot = []) {
+  const d = S.decision, targets = d && d.kind === "space" && !hot.length ? d.options.map(o => o.space) : [];
   const R = 34, W = R * Math.sqrt(3);
   let s = `<svg id="board" viewBox="0 0 640 560"><defs>
   <radialGradient id="planet"><stop offset=".75" stop-color="#a4462b"/><stop offset="1" stop-color="#4a1c18"/></radialGradient>
@@ -393,13 +600,15 @@ function boardSVG() {
     const pts = [...Array(6)].map((_, k) => { const a = Math.PI / 3 * k - Math.PI / 2; return `${x + (R - 1) * Math.cos(a)},${y + (R - 1) * Math.sin(a)}`; }).join(" ");
     const fill = c.tile === "ocean" ? "url(#sea)" : c.tile === "greenery" ? "#3f8f45" : c.tile ? "#8f939c" : "url(#land)";
     const target = targets.indexOf(c.id);
-    s += `<g ${target >= 0 ? `onclick="answer([${target}])" style="cursor:pointer"` : ""}><polygon class="cell ${target >= 0 ? "target" : ""}" points="${pts}" fill="${fill}"/>`;
+    const state = hot.includes(c.id) ? "hot" : Date.now() - (fresh.get(c.id) || 0) < 3500 ? "fresh" : "";
+    s += `<g class="${state}" ${target >= 0 ? `onclick="answer([${target}])" style="cursor:pointer"` : ""}><polygon class="cell ${target >= 0 ? "target" : ""}" points="${pts}" fill="${fill}"/>`;
     if (!c.tile) {
       if (c.kind === "ocean") s += `<polygon points="${pts}" fill="#2f9df0" opacity=".62"/><path d="M${x-13} ${y+17}q6-6 13 0t13 0" stroke="#bfe6ff" fill="none" stroke-width="2"/>`;
       if (c.kind === "volcanic") s += `<path d="M${x-14} ${y+22}l10-13h8l10 13z" fill="#4a1c18"/><path d="M${x-3} ${y+9}l3-7 3 7z" fill="#ffb02e"/>`;
       c.bonus.forEach((b, i) => {
         const bx = x - c.bonus.length * 10 + i * 20, by = y - 14;
-        s += BONUS[b] ? RES[BONUS[b]][1].replace("<svg ", `<svg x="${bx}" y="${by}" width="20" height="20" `) : `<rect x="${bx+3}" y="${by+1}" width="13" height="18" rx="2" fill="#f3e9da" stroke="#553"/>`;
+        if (b === "ocean") s += `<path d="M${x} ${y-20}l15 9v17l-15 9-15-9v-17z" fill="#2f86d6"/><text x="${x}" y="${y+2}" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">−6 M€</text>`;
+        else s += BONUS[b] ? RES[BONUS[b]][1].replace("<svg ", `<svg x="${bx}" y="${by}" width="20" height="20" `) : `<rect x="${bx+3}" y="${by+1}" width="13" height="18" rx="2" fill="#f3e9da" stroke="#553"/>`;
       });
       if (c.reserved) s += `<text x="${x}" y="${y+14}" text-anchor="middle" font-size="10" fill="#fff">Noctis</text>`;
     } else if (c.tile === "ocean") s += `<path d="M${x-18} ${y-4}q9-8 18 0t18 0M${x-18} ${y+9}q9-8 18 0t18 0" stroke="#d6f0ff" fill="none" stroke-width="2.5"/>`;
@@ -423,7 +632,11 @@ function playerHTML(p, i) {
   const sc = Object.entries(p.score).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
   return `<div class="panel player ${S.turn === i && !S.over ? "turn" : ""}" style="--pc:${COLORS[i]}">
   <div class="name"><span>${esc(p.name)}${p.passed ? " (a passé)" : ""}</span><span class="tr">NT ${p.tr}</span></div>
-  <small>${esc(p.corp || "")} · ${p.handCount} en main · <span title="${esc(sc)}">score <b>${p.score.total}</b></span></small><div class="res">${res}</div><div class="tags">${tags}</div></div>`;
+  <small>${esc(p.corp || "")} · ${p.handCount} en main · <span title="${esc(sc)}">score <b>${p.score.total}</b></span></small><div class="res">${res}</div><div class="tags">${tags}</div>${effectCards(p).length ? `<div class="chips">${effectCards(p).map(chip).join("")}</div>` : ""}${lastAction(i)}</div>`;
+}
+function lastAction(i) {
+  const e = S.log.findLast(x => x.p === i);
+  return e ? `<div class="last" onclick="replay(${e.n})">${kindIcon(e.k)} ${esc(e.t)}</div>` : "";
 }
 const findAction = (type, key, val) => S.actions.findIndex(a => a.type === type && (key === undefined || a[key] === val));
 const actButton = (i, label, right = "") => `<button ${i < 0 ? "disabled" : `onclick="act(S.actions[${i}])"`}><span>${label}</span><span>${right}</span></button>`;
@@ -452,7 +665,7 @@ function render() {
   const colonies = S.colonies.map(c => `${esc(c.name)} <span class="dot" style="background:${COLORS[c.owner]}"></span>`).join(" ");
   const d = S.decision;
   const oldLog = $("#log");
-  $("#app").innerHTML = `<header><span class="gen">Génération ${S.generation}${S.lastGeneration ? " / " + S.lastGeneration : ""}</span>
+  $("#app").innerHTML = `<header><span class="gen">Génération ${S.generation}${S.lastGeneration ? " / " + S.lastGeneration : ""} <span class="mytr" title="Votre niveau de terraformation">· NT ${me.tr}</span></span>
   <span class="turnbadge" style="--pc:${COLORS[S.turn]}">${S.over ? "Partie terminée" : "Tour de " + esc(S.players[S.turn].name)}</span>
   ${gauge("Température", S.temperature + " °C", (S.temperature + 30) / 38 * 100, "linear-gradient(90deg,#4aa3ff,#ff6a3d)")}
   ${gauge("Oxygène", S.oxygen + " %", S.oxygen / 14 * 100, "#8fe08f")}
@@ -461,15 +674,16 @@ function render() {
   ${d && d.kind === "space" ? `<div class="banner">${esc(me.name)} — ${esc(d.title)} : cliquez une case entourée.</div>` : ""}
   ${peek && d ? `<div class="banner">Choix en attente <button onclick="peek=false;renderOverlay()">Revenir au choix</button></div>` : ""}
   <main><div class="col" id="side">${S.players.map(playerHTML).join("")}${actionPanel()}</div>
-  <div class="col"><div class="panel p-board">${boardSVG()}<div>${colonies ? "Hors de Mars : " + colonies : ""}</div></div>
+  <div class="col"><div class="panel p-board"><small class="mapname">Carte : ${esc(S.map)}</small>${boardSVG()}<div>${colonies ? "Hors de Mars : " + colonies : ""}</div></div>
   <div class="actions"><b class="whose" style="color:${COLORS[S.turn]}">Au tour de ${esc(S.players[S.turn].name)}</b>${conv}${actButton(findAction("end"), "Finir mon tour")}${actButton(findAction("pass"), "<b>Passer (fin de génération)</b>")}</div>
   <div class="panel p-cards"><div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" onclick="tab='${k}';render()">${l}</button>`).join("")}</div>
   <div class="cards">${tab === "hand" ? hand : tableau(+tab[1])}</div>${reminder(S.players[tab === "hand" ? S.viewer : +tab[1]])}</div></div>
   <div class="col"><div class="panel list p-std"><h3>Projets standards</h3>${std}</div>
   ${S.solo ? "" : `<div class="panel p-goals"><h3>Jalons</h3>${goals(S.milestones, "milestone", 8)}</div><div class="panel p-goals"><h3>Récompenses</h3>${goals(S.awards, "award", S.awardCost)}</div>`}
-  <div class="panel p-log"><h3>Journal</h3>${moneyToggle()}<div id="log">${logHTML()}</div></div></div></main>`;
+  <div class="panel p-log"><h3>Journal — touchez une ligne pour la revoir</h3><div id="log">${logHTML()}</div></div></div></main>`;
   fitHeader();
-  $("#log").scrollTop = 1e9;
+  const log = $("#log"), reading = oldLog && oldLog.clientHeight && oldLog.scrollTop + oldLog.clientHeight < oldLog.scrollHeight - 30;
+  log.scrollTop = reading ? oldLog.scrollTop : 1e9;
   $("#side").scrollTop = sideScroll;
   renderOverlay();
 }
@@ -550,6 +764,7 @@ function newGameScreen(cancel) {
   <div id="names" class="opts">${[1, 2, 3, 4, 5].map(i => `<input id="n${i}" value="Joueur ${i}" maxlength="20" ${i > 2 ? "hidden" : ""}>`).join("")}</div>
   <label><input type="checkbox" id="prelude" checked> Avec les préludes</label>
   <label id="draftrow"><input type="checkbox" id="draft"> Draft des cartes (début et chaque génération)</label>
+  ${setupHTML()}
   ${banButton()}
   <button class="primary" onclick="start()">Commencer</button><button onclick="loadWindow()">📂 Charger une partie</button>${cancel ? '<button onclick="render()">Annuler</button>' : ""}</div></div>`;
 }
@@ -561,7 +776,7 @@ function modeChanged() {
 function start() {
   const names = [1, 2, 3, 4, 5].slice(0, +$("#mode").value).map(i => $("#n" + i).value);
   seen = null; veil = false; clearTimeout(veilTimer); tab = "hand";
-  api("new", {names, prelude: $("#prelude").checked, draft: names.length > 1 && $("#draft").checked, banned: [...banned]});
+  api("new", {names, prelude: $("#prelude").checked, draft: names.length > 1 && $("#draft").checked, banned: [...banned], ...setupBody()});
 }
 $("#zoom").onclick = () => zoom();
 if (!window.MOBILE) api("state");

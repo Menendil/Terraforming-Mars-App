@@ -6,8 +6,7 @@ header .gen{font-size:15px}
 .turnbadge{font-size:19px;padding:2px 10px;flex:1 1 55%;text-align:center;overflow:hidden;text-overflow:ellipsis}
 .gauge{min-width:0;flex:1 1 28%;font-size:11px;max-width:none}.bar{height:6px}
 header>span:empty,header>button{display:none}
-.tools{display:flex;gap:6px;width:100%}.tools button{flex:1;padding:5px;font-size:13px}
-#logwindow{max-height:65vh;overflow:auto;text-align:left;font-size:14px;margin:8px 0}
+#log{height:300px;font-size:13px}
 .seas{font-size:12px}
 .code{font-size:40px;font-weight:800;letter-spacing:.25em;margin:4px 0}
 .qr{background:#fff;padding:12px;border-radius:12px;width:190px;margin:0 auto}.qr svg{display:block;width:100%;height:auto}
@@ -20,8 +19,8 @@ main{grid-template-columns:1fr;padding:0 8px}
 #side,main>.col{gap:8px}
 .p-board,.p-cards,.actions,.p-std,.p-goals,.p-log,#side .player,#side .blue,.game-buttons{display:none!important}
 body[data-view=hand] .p-cards{display:block!important}
-body[data-view=board] .p-board,body[data-view=board] .actions,body[data-view=actions] .actions{display:flex!important}
-body[data-view=board] .p-board{display:block!important}
+body[data-view=board] .p-board,body[data-view=board] .actions,body[data-view=actions] .actions,body[data-view=board] .p-log{display:flex!important}
+body[data-view=board] .p-board,body[data-view=board] .p-log{display:block!important}
 body[data-view=actions] .p-std,body[data-view=goals] .p-goals,body[data-view=players] #side .player{display:block!important}
 body[data-view=actions] #side .blue{display:block!important}
 body[data-view=players] .game-buttons{display:flex!important}
