@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import engine
-from view import new_game, replay, state
+from view import catalog, new_game, replay, state
 
 LOCAL = "local"
 MAX_PLAYERS = 5
@@ -104,13 +104,16 @@ class Host:
         self.lobby()
 
     def request(self, conn, path, body):
-        if path in ("new", "load", "save", "saves", "quit") and conn != LOCAL:
+        if path in ("new", "load", "save", "saves", "quit", "catalog") and conn != LOCAL:
             raise ValueError("Réservé au téléphone hôte")
-        if path == "new":
+        if path == "catalog":
+            self.send(conn, "catalog", cards=catalog())
+        elif path == "new":
             names = [m["name"] for m in self.members.values()]
             self.meta = {"seed": random.randrange(2 ** 31), "names": names, "parallel": True,
                          "prelude": bool(body.get("prelude", True)),
-                         "draft": bool(body.get("draft")) and len(names) > 1}
+                         "draft": bool(body.get("draft")) and len(names) > 1,
+                         "banned": [str(n) for n in body.get("banned", [])]}
             self.game, self.history = new_game(self.meta), []
             self.seats = [{"id": m["id"], "name": m["name"], "moves": 0} for m in self.members.values()]
             self.broadcast()

@@ -3,10 +3,9 @@ let local = null;          // fenêtre propre à ce téléphone (accueil, salon,
 let lobby = null, wasMine = false, code = "";
 const VIEWS = [["hand", "Main"], ["board", "Plateau"], ["actions", "Actions"], ["players", "Joueurs"], ["goals", "Jalons"]];
 
-const store = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch { /* sans mémoire : tant pis */ } },
-};
+const store = memory;
+loadCatalog = () => api("catalog");
+const options = {prelude: true, draft: false};  // gardées quand un joueur arrive dans le salon
 const uid = store.get("uid") || Math.random().toString(36).slice(2) + Date.now().toString(36);
 store.set("uid", uid);
 let myName = store.get("name") || "";
@@ -89,8 +88,9 @@ function drawLobby() {
   local = "lobby";
   const list = lobby.players.map((n, i) => `<p style="color:${COLORS[i]}"><b>${esc(n)}${i === lobby.you ? " (vous)" : ""}</b></p>`).join("");
   modal(`<h2>Salon — ${lobby.players.length} joueur(s) sur 5</h2>${lobby.host ? invite() : ""}${list}<div class="opts">${lobby.host ? `
-    <label><input type="checkbox" id="prelude" checked> Avec les préludes</label>
-    <label><input type="checkbox" id="draft"> Draft des cartes</label>
+    <label><input type="checkbox" ${options.prelude ? "checked" : ""} onchange="options.prelude=this.checked"> Avec les préludes</label>
+    <label><input type="checkbox" ${options.draft ? "checked" : ""} onchange="options.draft=this.checked"> Draft des cartes</label>
+    ${banButton()}
     <button class="primary" onclick="startGame()">Commencer la partie</button>
     <button onclick="loadWindow()">📂 Reprendre une sauvegarde</button>` : "<p>En attente de l'hôte…</p>"}
     <button onclick="leave()">Quitter</button></div>`);
@@ -107,9 +107,8 @@ function showInvite() {
   modal(`<h2>Rejoindre la partie</h2>${invite()}<div class="opts"><button class="primary" onclick="closeLocal()">Fermer</button></div>`);
 }
 function startGame() {
-  const body = {prelude: $("#prelude").checked, draft: $("#draft").checked};
-  local = null;
-  api("new", body);
+  local = "lobby";  // le salon reste affiché si la partie ne peut pas démarrer
+  api("new", {...options, banned: [...banned]});
 }
 
 /* ---------- sauvegardes (sur le téléphone hôte) ---------- */
@@ -130,6 +129,14 @@ newGameScreen = function () {
   if (S.over || confirm("Retourner au salon ? La partie non sauvegardée sera perdue.")) api("quit");
 };
 
+/* ---------- journal ---------- */
+function openLog() { local = "log"; drawLog(true); }
+function drawLog(toEnd) {
+  const old = $("#logwindow"), keep = old && !toEnd && old.scrollTop + old.clientHeight < old.scrollHeight - 20 ? old.scrollTop : null;
+  modal(`<h2>Journal</h2>${moneyToggle()}<div id="logwindow">${logHTML()}</div><button class="primary" onclick="closeLocal()">Fermer</button>`);
+  $("#logwindow").scrollTop = keep ?? 1e9;
+}
+
 /* ---------- messages reçus ---------- */
 function onNative(msg) {
   if (msg.type === "connected") {
@@ -145,6 +152,7 @@ function onNative(msg) {
     S = s;
     if (!same) { picks = []; peek = false; }
     if (local === "home" || local === "lobby") local = null;
+    if ($("#bans")) closeBans();
     const mine = !S.over && !!(S.decision || S.actions.length);
     if (mine && !wasMine) { Native.vibrate(); tab = "hand"; show(S.decision?.kind === "space" ? "board" : "hand"); }
     else if (S.decision?.kind === "space") show("board");
@@ -152,6 +160,9 @@ function onNative(msg) {
     render();
   } else if (msg.type === "quit") {
     S = null; wasMine = false; $("#app").innerHTML = ""; drawNav();
+  } else if (msg.type === "catalog") {
+    catalog = msg.cards;
+    drawBans();
   } else if (msg.type === "saves") {
     if (local === "load") drawSaves(msg.saves);
   } else if (msg.type === "saved") {
@@ -175,12 +186,14 @@ render = function () {
   if (!S) return;
   const y = scrollY;
   baseRender();
+  if (local === "log") drawLog();
   const me = S.players[S.viewer], header = $("#app > header");
   header.insertAdjacentHTML("beforeend", `<div class="myres">${Object.entries(RES).map(([k, [name, icon]]) => `<div title="${name}">${icon}<b>${me.res[k]}</b><span class="prod">${me.prod[k] >= 0 ? "+" : ""}${me.prod[k]}</span></div>`).join("")}</div>`);
   const mine = !S.over && !!(S.decision || S.actions.length);
   const others = S.waiting.filter(n => n !== me.name);
   let note = mine ? (S.decision ? "À vous de choisir" : "À vous de jouer") : S.over ? "" : "En attente de " + (others.join(", ") || S.players[S.turn].name);
   if (S.offline.length) note += ` · Déconnecté : ${S.offline.join(", ")}`;
+  header.insertAdjacentHTML("beforeend", `<div class="tools"><button onclick="openLog()">📜 Journal</button>${S.host ? '<button onclick="saveWindow()">💾 Sauvegarder</button>' : ""}</div>`);
   if (note) header.insertAdjacentHTML("afterend", `<div class="notice ${mine ? "mine" : ""}">${esc(note)}</div>`);
   $("#side").insertAdjacentHTML("beforeend", `<div class="game-buttons">${S.host ? '<button onclick="showInvite()">Code / QR</button><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="newGameScreen()">Retour au salon</button>' : '<button onclick="confirm(\'Quitter la partie ?\') && leave()">Quitter</button>'}</div>`);
   drawNav();

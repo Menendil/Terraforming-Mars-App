@@ -71,7 +71,7 @@ class Player:
 
 
 class Game:
-    def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False):
+    def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=()):
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
         self.parallel = parallel  # un écran par joueur : les choix indépendants se font en même temps
@@ -92,16 +92,22 @@ class Game:
         self.milestones, self.awards = objectives["milestones"], objectives["awards"]
         self.claimed, self.funded = {}, {}
         self.temperature, self.oxygen, self.oceans = -30, 0, 0
-        cards = load("cartes")
+        banned = set(banned)
+        cards = [c for c in load("cartes") if c["name"] not in banned]
         if not prelude:
             cards = [c for c in cards if c["set"] != "prelude"]
         self.deck = self.rng.sample(cards, len(cards))
         self.discard = []
-        corps = load("corporations")
+        corps = [c for c in load("corporations") if c["name"] not in banned]
         if not prelude:
             corps = [c for c in corps if c["set"] != "prelude"]
         self.corp_deck = self.rng.sample(corps, len(corps))
-        preludes = load("preludes")
+        preludes = [c for c in load("preludes") if c["name"] not in banned]
+        n = len(self.players)
+        for have, need, what in ((len(corps), 2 * n, "corporations"), (len(cards), 20 * n, "cartes"),
+                                 (len(preludes), 4 * n if prelude else 0, "préludes")):
+            if have < need:
+                raise ValueError(f"Trop de cartes bannies : il faut au moins {need} {what}")
         self.prelude_deck = self.rng.sample(preludes, len(preludes)) if prelude else []
         self.generation = 1
         self.last_generation = (12 if prelude else 14) if self.solo else None
@@ -110,6 +116,7 @@ class Game:
         self.over = False
         self.stage = "setup"
         self.log = []
+        self.money_log = []  # M€ de chaque joueur au moment de chaque ligne du journal
         self.queue = deque()   # fonctions ou Decision à traiter, dans l'ordre
         self._front = None     # tâches ajoutées par la tâche en cours
         self.setup()
@@ -185,6 +192,7 @@ class Game:
 
     def note(self, text):
         self.log.append(text)
+        self.money_log.append([p.res["megacredits"] for p in self.players])
 
     # ------------------------------------------------------------ mise en place
     def setup(self):
@@ -1099,6 +1107,7 @@ class Game:
                 self.pay(p, 3)
                 p.hand.append(o["card"])
             self.discard += [c for c in cards if all(o["card"] is not c for o in sel)]
+            self.note(f"{p.name} achète {len(sel)} carte(s)")
         self.ask(p, f"{p.name} : achetez des cartes (3 M€ chacune)", [{"card": c} for c in cards],
                  then, 0, min(4, self.money(p) // 3), kind="cards", parallel=self.parallel)
 

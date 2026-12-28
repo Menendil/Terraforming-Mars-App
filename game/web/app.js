@@ -13,7 +13,12 @@ async function api(path, body) {
   if (S && !S.solo && !S.over) { if (seen !== null && seen !== S.viewer) { veil = true; tab = "hand"; clearTimeout(veilTimer); veilTimer = setTimeout(() => { veil = false; renderOverlay(); }, 1000); } seen = S.viewer; }
   render();
 }
-const act = ({auto, usable, ...action}) => api("act", {action});
+const act = ({auto, usable, ...action}) => {
+  // Passer et finir son tour sont définitifs : on demande confirmation.
+  if (action.type === "pass" && !confirm("Passer ? Vous ne jouerez plus avant la génération suivante.")) return;
+  if (action.type === "end" && !confirm("Finir votre tour ?")) return;
+  return api("act", {action});
+};
 const answer = p => api("answer", {picks: p});
 
 /* ---------- icônes originales ---------- */
@@ -311,6 +316,68 @@ function loadGame(i) {
   api("load", {name: saves[i].name});
 }
 
+/* ---------- journal ---------- */
+const memory = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* sans mémoire : tant pis */ } },
+};
+let showMoney = memory.get("showMoney") === "1";
+const moneyToggle = () => `<label class="moneytoggle"><input type="checkbox" ${showMoney ? "checked" : ""} onchange="setMoney(this.checked)"> Afficher l'argent (M€)</label>`;
+function setMoney(on) {
+  showMoney = on; memory.set("showMoney", on ? "1" : "0");
+  render();
+}
+function logHTML() {
+  const names = S.players.map((p, i) => [esc(p.name), i]).sort((a, b) => b[0].length - a[0].length);
+  return S.log.map((line, n) => {
+    if (line.startsWith("—")) return `<div class="logline gen">${esc(line)}${money(n)}</div>`;
+    let text = esc(line);
+    const who = names.find(([name]) => text.startsWith(name));
+    if (who) text = `<b style="color:${COLORS[who[1]]}">${who[0]}</b>` + text.slice(who[0].length);
+    return `<div class="logline">${text}${money(n)}</div>`;
+  }).join("");
+}
+function money(n) {
+  if (!showMoney || !S.money[n]) return "";
+  return `<span class="wallet">${S.money[n].map((m, i) => `<span style="color:${COLORS[i]}" title="${esc(S.players[i].name)}">${m} M€</span>`).join("")}</span>`;
+}
+
+/* ---------- cartes bannies ---------- */
+let banned = new Set(), catalog = null, banKind = "corporations";
+try { banned = new Set(JSON.parse(memory.get("banned") || "[]")); } catch { /* liste illisible : on repart de zéro */ }
+const banLabel = () => `🚫 Cartes bannies (${banned.size})`;
+const banButton = () => `<button class="banbutton" onclick="openBans()">${banLabel()}</button>`;
+let loadCatalog = async () => { catalog = await (await fetch("/api/catalog")).json(); drawBans(); };
+function openBans() {
+  if (catalog) drawBans(); else loadCatalog();
+}
+function drawBans() {
+  let box = $("#bans");
+  if (!box) document.body.append(box = Object.assign(document.createElement("div"), {id: "bans"}));
+  const kinds = [["corporations", "Corporations"], ["preludes", "Préludes"], ["cartes", "Cartes"]];
+  box.innerHTML = `<div class="modal"><h2>Cartes bannies</h2>
+    <div class="tabs">${kinds.map(([k, l]) => `<button class="${banKind === k ? "on" : ""}" onclick="banKind='${k}';drawBans()">${l} (<span data-count="${k}">${catalog.filter(c => c.kind === k && banned.has(c.name)).length}</span>)</button>`).join("")}</div>
+    <input id="bansearch" placeholder="Rechercher un nom ou un effet" oninput="filterBans()">
+    <div class="banlist">${catalog.filter(c => c.kind === banKind).map(c => `<label><input type="checkbox" ${banned.has(c.name) ? "checked" : ""} data-name="${esc(c.name)}" onchange="toggleBan(this)">
+      <span><b>${esc(c.name)}</b>${c.cost != null ? ` · ${c.cost} M€` : ""}<small>${esc(c.text)}</small></span></label>`).join("")}</div>
+    <div class="banfoot"><button onclick="clearBans()">Tout autoriser</button><button class="primary" onclick="closeBans()">Terminé</button></div></div>`;
+}
+function filterBans() {
+  const wanted = $("#bansearch").value.toLowerCase();
+  for (const row of document.querySelectorAll(".banlist label")) row.hidden = !row.textContent.toLowerCase().includes(wanted);
+}
+function saveBans() {
+  memory.set("banned", JSON.stringify([...banned]));
+  for (const b of document.querySelectorAll(".banbutton")) b.textContent = banLabel();
+}
+function toggleBan(box) {
+  banned[box.checked ? "add" : "delete"](box.dataset.name);
+  $(`[data-count="${banKind}"]`).textContent = catalog.filter(c => c.kind === banKind && banned.has(c.name)).length;
+  saveBans();
+}
+function clearBans() { banned.clear(); saveBans(); drawBans(); }
+function closeBans() { $("#bans").remove(); saveBans(); }
+
 /* ---------- plateau ---------- */
 const BONUS = {steel: "steel", titanium: "titanium", plants: "plants", card: null, heat: "heat"};
 function boardSVG() {
@@ -400,7 +467,7 @@ function render() {
   <div class="cards">${tab === "hand" ? hand : tableau(+tab[1])}</div>${reminder(S.players[tab === "hand" ? S.viewer : +tab[1]])}</div></div>
   <div class="col"><div class="panel list p-std"><h3>Projets standards</h3>${std}</div>
   ${S.solo ? "" : `<div class="panel p-goals"><h3>Jalons</h3>${goals(S.milestones, "milestone", 8)}</div><div class="panel p-goals"><h3>Récompenses</h3>${goals(S.awards, "award", S.awardCost)}</div>`}
-  <div class="panel p-log"><h3>Journal</h3><div id="log">${S.log.map(esc).join("<br>")}</div></div></div></main>`;
+  <div class="panel p-log"><h3>Journal</h3>${moneyToggle()}<div id="log">${logHTML()}</div></div></div></main>`;
   fitHeader();
   $("#log").scrollTop = 1e9;
   $("#side").scrollTop = sideScroll;
@@ -483,6 +550,7 @@ function newGameScreen(cancel) {
   <div id="names" class="opts">${[1, 2, 3, 4, 5].map(i => `<input id="n${i}" value="Joueur ${i}" maxlength="20" ${i > 2 ? "hidden" : ""}>`).join("")}</div>
   <label><input type="checkbox" id="prelude" checked> Avec les préludes</label>
   <label id="draftrow"><input type="checkbox" id="draft"> Draft des cartes (début et chaque génération)</label>
+  ${banButton()}
   <button class="primary" onclick="start()">Commencer</button><button onclick="loadWindow()">📂 Charger une partie</button>${cancel ? '<button onclick="render()">Annuler</button>' : ""}</div></div>`;
 }
 function modeChanged() {
@@ -493,7 +561,7 @@ function modeChanged() {
 function start() {
   const names = [1, 2, 3, 4, 5].slice(0, +$("#mode").value).map(i => $("#n" + i).value);
   seen = null; veil = false; clearTimeout(veilTimer); tab = "hand";
-  api("new", {names, prelude: $("#prelude").checked, draft: names.length > 1 && $("#draft").checked});
+  api("new", {names, prelude: $("#prelude").checked, draft: names.length > 1 && $("#draft").checked, banned: [...banned]});
 }
 $("#zoom").onclick = () => zoom();
 if (!window.MOBILE) api("state");

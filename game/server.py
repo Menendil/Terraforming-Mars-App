@@ -9,7 +9,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from view import new_game, replay, state
+from view import catalog, new_game, replay, state
 
 WEB = Path(__file__).parent / "web"
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -50,6 +50,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.path == "/api/catalog":
+            return self.send(catalog())
         if self.path == "/api/saves":
             return self.send(save_list())
         if self.path == "/api/state":
@@ -71,7 +73,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/new":
                     names = [str(n)[:20] or f"Joueur {i + 1}" for i, n in enumerate(body["names"])][:5]
                     META = {"seed": random.randrange(2 ** 31), "names": names,
-                            "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft"))}
+                            "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
+                            "banned": [str(n) for n in body.get("banned", [])]}
                     GAME, HISTORY = new_game(META), []
                 elif self.path == "/api/load":
                     data = json.loads(save_path(body["name"]).read_text(encoding="utf-8"))
