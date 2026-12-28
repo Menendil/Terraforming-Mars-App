@@ -1,5 +1,6 @@
 """Serveur local : python server.py  puis ouvrir http://localhost:8000"""
 import json
+import os
 import random
 import re
 import sys
@@ -107,11 +108,25 @@ class Handler(BaseHTTPRequestHandler):
                 self.send({"error": str(e)}, code=400)
 
 
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"  # sous Windows, deux jeux pourraient sinon prendre le même port
+
+
+def open_server(port):
+    """Prend le premier port libre à partir de port."""
+    for p in range(port, port + 20):
+        try:
+            return Server(("127.0.0.1", p), Handler)
+        except OSError:
+            continue
+    raise SystemExit("Aucun port libre : fermez les autres fenêtres du jeu.")
+
+
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    url = f"http://localhost:{port}"
-    print(f"Ouvrez {url}  (Ctrl+C pour arrêter)")
+    ports = [int(a) for a in sys.argv[1:] if a.isdigit()]
+    server = open_server(ports[0] if ports else 8000)
+    url = f"http://localhost:{server.server_port}"
+    print(f"Mars est ouvert dans le navigateur : {url}\nGardez cette fenêtre ouverte ; fermez-la pour quitter le jeu.", flush=True)
     if "--no-browser" not in sys.argv:
         webbrowser.open(url)
     server.serve_forever()
