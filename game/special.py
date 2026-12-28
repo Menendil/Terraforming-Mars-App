@@ -186,6 +186,7 @@ def special_city(g, p, card):
         p.prod["energy"] -= 1
 
     def after(cell):
+        cell["card"] = name
         if name == "Immigrant City":
             p.prod["megacredits"] = max(-5, p.prod["megacredits"] - 2)
     g.place(p, "city", energy_city_spaces(g, p, name), f"Posez la ville de {name}", after)

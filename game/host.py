@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import engine
-from view import catalog, new_game, replay, state
+from view import answer, catalog, new_game, replay, state
 
 LOCAL = "local"
 MAX_PLAYERS = 5
@@ -19,7 +19,8 @@ MAX_PLAYERS = 5
 class Host:
     def __init__(self, saves_dir):
         self.saves = Path(saves_dir)
-        self.members = {}  # connexion -> {id, name}, dans l'ordre d'arrivée
+        # connexion -> {id, names, seat}, dans l'ordre d'arrivée. Mode hybride : plusieurs noms sur un téléphone.
+        self.members = {}  # seat : la place affichée en ce moment sur ce téléphone
         self.seats = []    # pendant la partie : {id, name, moves}
         self.game, self.meta, self.history = None, {}, []
         self.out = []
@@ -28,27 +29,51 @@ class Host:
     def send(self, conn, kind, **data):
         self.out.append([conn, json.dumps(dict(data, type=kind), ensure_ascii=False)])
 
-    def seat_of(self, conn):
+    def seats_of(self, conn):
         member = self.members.get(conn)
-        return next((i for i, s in enumerate(self.seats) if member and s["id"] == member["id"]), None)
+        return [i for i, s in enumerate(self.seats) if member and s["id"] == member["id"]]
+
+    def must_play(self, seat):
+        g = self.game
+        return not g.over and (g.pending_for(seat) is not None
+                               or (not g.queue and g.stage == "actions" and g.active == seat))
+
+    def shown_seat(self, conn):
+        """La place à afficher : on ne change de joueur que si un autre, sur ce téléphone, doit jouer."""
+        mine, member = self.seats_of(conn), self.members[conn]
+        if not mine:
+            return None
+        if member.get("seat") not in mine:
+            member["seat"] = mine[0]
+        if not self.must_play(member["seat"]):
+            member["seat"] = next((i for i in mine if self.must_play(i)), member["seat"])
+        return member["seat"]
+
+    def all_names(self):
+        return [n for m in self.members.values() for n in m["names"]]
 
     def lobby(self):
-        names = [m["name"] for m in self.members.values()]
-        for i, conn in enumerate(self.members):
-            self.send(conn, "lobby", players=names, you=i, host=conn == LOCAL)
+        first = 0
+        for conn, m in self.members.items():
+            self.send(conn, "lobby", players=self.all_names(), host=conn == LOCAL,
+                      mine=list(range(first, first + len(m["names"]))),
+                      phones=[len(x["names"]) for x in self.members.values()])
+            first += len(m["names"])
 
     def broadcast(self):
+        for conn in self.members:
+            self.show(conn, self.shown_seat(conn))
+
+    def show(self, conn, seat):
+        if seat is None:
+            return
         online = {m["id"] for m in self.members.values()}
         offline = [s["name"] for s in self.seats if s["id"] not in online]
         pending = [d.player.name for d in self.game.queue if isinstance(d, engine.Decision)]
-        for conn in self.members:
-            seat = self.seat_of(conn)
-            if seat is None:
-                continue
-            data = state(self.game, seat)
-            data.update(move=self.seats[seat]["moves"], host=conn == LOCAL, offline=offline,
-                        waiting=list(dict.fromkeys(pending)))
-            self.send(conn, "state", data=data)
+        data = state(self.game, seat)
+        data.update(move=self.seats[seat]["moves"], host=conn == LOCAL, offline=offline,
+                    waiting=list(dict.fromkeys(pending)), mine=self.seats_of(conn))
+        self.send(conn, "state", data=data)
 
     # ---------------------------------------------------------------- réception
     def receive(self, conn, line):
@@ -91,32 +116,58 @@ class Host:
                 if seat is None:
                     return self.send(conn, "error", error="Partie en cours : entrez le nom d'un joueur absent ("
                                      + ", ".join(s["name"] for s in self.seats if s["id"] not in online) + ")")
-                seat["id"] = uid
-            self.members[conn] = {"id": uid, "name": seat["name"]}
+                lost = seat["id"]
+                for s in self.seats:  # mode hybride : le nouveau téléphone reprend tous ceux de l'ancien
+                    if s["id"] == lost:
+                        s["id"] = uid
+            self.members[conn] = {"id": uid, "names": [s["name"] for s in self.seats if s["id"] == uid]}
             return self.broadcast()
-        if conn not in self.members and len(self.members) >= MAX_PLAYERS:
-            return self.send(conn, "error", error=f"La partie est complète ({MAX_PLAYERS} joueurs)")
-        taken = {m["name"].lower() for c, m in self.members.items() if c != conn}
-        base, n = name, 2
-        while name.lower() in taken:
-            name, n = f"{base[:18]} {n}", n + 1
-        self.members[conn] = {"id": uid, "name": name}
+        self.members.setdefault(conn, {"names": []})["id"] = uid
+        try:
+            self.set_names(conn, [name] + self.members[conn]["names"][1:])
+        except ValueError:
+            if not self.members[conn]["names"]:
+                del self.members[conn]
+            raise
         self.lobby()
+
+    def set_names(self, conn, names):
+        """Les joueurs d'un téléphone (plusieurs en mode hybride), sans doublon dans la partie."""
+        others = [n for c, m in self.members.items() if c != conn for n in m["names"]]
+        if len(others) + len(names) > MAX_PLAYERS:
+            raise ValueError(f"La partie est complète ({MAX_PLAYERS} joueurs)")
+        out = []
+        for raw in names:
+            base = name = str(raw).strip()[:20] or "Joueur"
+            n = 2
+            while name.lower() in {x.lower() for x in others + out}:
+                name, n = f"{base[:18]} {n}", n + 1
+            out.append(name)
+        self.members[conn]["names"] = out
 
     def request(self, conn, path, body):
         if path in ("new", "load", "save", "saves", "quit", "catalog") and conn != LOCAL:
             raise ValueError("Réservé au téléphone hôte")
         if path == "catalog":
             self.send(conn, "catalog", **catalog())
+        elif path == "locals":
+            if self.game:
+                raise ValueError("Impossible d'ajouter un joueur pendant la partie")
+            names = body["names"]
+            if not isinstance(names, list) or not names:
+                raise ValueError("Il faut au moins un joueur")
+            self.set_names(conn, names)
+            self.lobby()
         elif path == "new":
-            names = [m["name"] for m in self.members.values()]
+            names = self.all_names()
             self.meta = {"seed": random.randrange(2 ** 31), "names": names, "parallel": True,
                          "prelude": bool(body.get("prelude", True)),
                          "draft": bool(body.get("draft")) and len(names) > 1,
                          "banned": [str(n) for n in body.get("banned", [])],
                          "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
             self.game, self.history = new_game(self.meta), []
-            self.seats = [{"id": m["id"], "name": m["name"], "moves": 0} for m in self.members.values()]
+            self.seats = [{"id": m["id"], "name": n, "moves": 0}
+                          for m in self.members.values() for n in m["names"]]
             self.broadcast()
         elif path == "saves":
             self.send(conn, "saves", saves=self.save_list())
@@ -131,13 +182,17 @@ class Host:
             raise ValueError("Aucune partie en cours")
         elif path == "save":
             self.save(body["name"])
+        elif path == "view":  # mode hybride : regarder la main d'un autre joueur de ce téléphone
+            if body["seat"] not in self.seats_of(conn):
+                raise ValueError("Ce joueur n'est pas sur ce téléphone")
+            self.members[conn]["seat"] = body["seat"]
+            self.show(conn, body["seat"])
         elif path in ("answer", "act"):
-            seat = self.seat_of(conn)
-            if seat is None or body.get("move") != self.seats[seat]["moves"]:
+            seat = body.get("seat")
+            if seat not in self.seats_of(conn) or body.get("move") != self.seats[seat]["moves"]:
                 return self.broadcast()  # double appui ou écran en retard : on rafraîchit
             if path == "answer":
-                self.game.answer(body["picks"], seat)
-                self.history.append(["answer", [body["picks"], seat]])
+                self.history += answer(self.game, body["picks"], body.get("then"), seat)
             else:
                 if seat != self.game.active:
                     raise ValueError("Ce n'est pas votre tour")
@@ -174,19 +229,19 @@ class Host:
     def load(self, name):
         data = json.loads(self.save_path(name).read_text(encoding="utf-8"))
         names = data["meta"]["names"]
-        if len(names) != len(self.members):
-            raise ValueError(f"Il faut {len(names)} joueurs connectés : {', '.join(names)}")
+        free = [(m["id"], n) for m in self.members.values() for n in m["names"]]
+        if len(names) != len(free):
+            raise ValueError(f"Il faut {len(names)} joueurs dans le salon : {', '.join(names)}")
         game = replay(data)
-        free = list(self.members.values())
         seats = []
         for n in names:  # d'abord par nom, puis par ordre d'arrivée
-            m = next((m for m in free if m["name"].lower() == n.lower()), None)
+            m = next((m for m in free if m[1].lower() == n.lower()), None)
             if m:
                 free.remove(m)
             seats.append(m)
         seats = [m or free.pop(0) for m in seats]
         self.game, self.meta, self.history = game, data["meta"], data["history"]
-        self.seats = [{"id": m["id"], "name": n, "moves": 0} for m, n in zip(seats, names)]
+        self.seats = [{"id": m[0], "name": n, "moves": 0} for m, n in zip(seats, names)]
         self.broadcast()
 
 

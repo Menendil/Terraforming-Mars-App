@@ -25,6 +25,9 @@
 3. Les invités : votre nom → « Rejoindre » → scannez le QR code de l'hôte (ou tapez son code).
 4. L'hôte appuie sur « Commencer la partie ».
 
+**Mode hybride** : dans le salon, cochez « Mode hybride » et ajoutez des joueurs pour vous passer un même téléphone
+(par exemple 3 joueurs sur 2 téléphones). L'écran est masqué à chaque changement de joueur.
+
 Aucun appairage n'est nécessaire. Sur Android 11 ou plus ancien, l'invité doit activer la localisation.
 La visibilité dure 5 minutes : le bouton « Code / QR » de l'hôte permet de la relancer.
 Pendant la partie, le téléphone hôte s'appelle « Mars-1234 » en Bluetooth ; son nom est remis ensuite.

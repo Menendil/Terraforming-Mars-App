@@ -20,6 +20,21 @@ def replay(data):
     return game
 
 
+def answer(game, picks, then=None, seat=None):
+    """Répond à la décision en cours ; then : préludes choisis en même temps que la corporation.
+    Renvoie les choix à ajouter à l'historique, sous la même forme que deux réponses séparées."""
+    d = game.pending() if seat is None else game.pending_for(seat)
+    moves = [picks]
+    if then is not None:
+        following = game.followup(d)
+        game.check(d, picks)
+        game.check(following, then)
+        moves.append(then)
+    for m in moves:
+        game.answer(m, seat)
+    return [["answer", m if seat is None else [m, seat]] for m in moves]
+
+
 def card_view(g, card, p=None):
     out = {"name": card["name"], "type": card["type"], "tags": card.get("tags", []),
            "cost": card.get("cost"), "text": texts.card_text(card),
@@ -58,8 +73,12 @@ def state(g, seat=None):
                 options.append({"space": o["space"]})
             else:
                 options.append({"label": o["label"]})
+        following = g.followup(d)
         decision = {"player": d.player.index, "title": d.title, "kind": d.kind,
                     "min": d.min, "max": d.max, "options": options,
+                    "then": None if following is None else {
+                        "min": following.min, "max": following.max,
+                        "options": [{"card": card_view(g, o["card"], d.player)} for o in following.options]},
                     "refs": [card_view(g, c, d.player) for c in d.extra.get("refs", [])]}
     actions = g.turn_actions() if viewer.index == g.active else []
     for a in actions:
@@ -93,7 +112,7 @@ def state(g, seat=None):
         "awards": [dict(a, owner=g.funded.get(i)) for i, a in enumerate(g.awards)],
         "awardCost": AWARD_COSTS[min(len(g.funded), 2)],
         "standards": {k: {"name": n, "cost": g.standard_cost(viewer, k)} for k, (n, _) in STANDARDS.items()},
-        "decision": decision, "actions": actions, "log": g.log[-120:], "map": g.board["name"]}
+        "decision": decision, "actions": actions, "stats": g.stats if g.over else None, "log": g.log[-120:], "map": g.board["name"]}
 
 
 def catalog():

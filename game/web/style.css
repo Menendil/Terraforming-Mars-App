@@ -171,3 +171,34 @@ main{display:grid;grid-template-columns:290px minmax(380px,1fr) 280px;align-item
 .banlist label[hidden]{display:none}
 .banlist input{width:22px;height:22px;flex:none}.banlist small{display:block;color:var(--muted)}
 .banfoot{display:flex;gap:8px;justify-content:center}
+
+/* questions et messages du jeu */
+#dialog{position:fixed;inset:0;background:#0b0508d9;display:flex;align-items:center;justify-content:center;z-index:30;padding:20px;animation:fade .15s}
+@keyframes fade{from{opacity:0}}
+.ask{width:min(360px,100%);background:linear-gradient(170deg,#3a2430,var(--panel));border:2px solid var(--accent);border-radius:20px;padding:20px 18px 16px;text-align:center;box-shadow:0 16px 50px #000c;animation:pop .3s cubic-bezier(.2,1.4,.4,1)}
+.ask h2{margin:4px 0 6px;font-size:19px}.ask p{margin:0 0 4px;color:var(--muted)}
+.askicon{font-size:38px;line-height:1.2}
+.askbuttons{display:flex;gap:10px;margin-top:16px}.askbuttons button{flex:1;padding:12px 8px;border-radius:12px}
+/* passage du téléphone */
+.veil{border:3px solid var(--pc);max-width:380px;padding:28px 18px}.veil h2{font-weight:500}.veil h2 b{font-size:30px;color:var(--pc)}
+.veil button{padding:14px 22px;font-size:17px;border-radius:12px;background:var(--pc);border-color:var(--pc)}
+/* corporation et préludes ensemble */
+.pickhead{display:flex;align-items:center;gap:10px;margin:16px 0 6px;padding:9px 12px;border-radius:12px;background:#3a2836;border:2px solid var(--accent);color:var(--text);font-size:16px;text-transform:none;letter-spacing:0;text-align:left}
+.pickhead span{background:var(--accent);color:#22110a;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:800}
+.pickhead b{margin-left:auto}.pickhead.done{border-color:#4fbf5a}.pickhead.done span{background:#4fbf5a}.pickhead.done b{color:#9be88a;font-size:20px}
+.pickfoot{position:sticky;bottom:-18px;display:flex;align-items:center;gap:10px;margin:10px -18px 8px;padding:10px 18px;background:#1d1116;border-top:1px solid var(--line);z-index:2;text-align:left}
+.pickfoot small{flex:1}.pickfoot button{padding:11px 22px}
+/* fin de partie */
+.modal.end{width:min(620px,100%)}.modal.end .tabs{justify-content:center}
+.tabs.small button{padding:4px 9px;font-size:12px;display:inline-flex;align-items:center;gap:4px}.tabs.small svg{width:16px;height:16px}
+.stats{width:100%;border-collapse:collapse;margin:6px 0 14px;font-variant-numeric:tabular-nums}
+.stats th,.stats td{padding:7px 3px;border-bottom:1px solid var(--line);text-align:center;font-weight:400}
+.stats thead th{font-weight:700;font-size:12px;overflow-wrap:anywhere}.stats thead small{display:block;color:var(--muted);font-weight:400;font-size:10px}
+.stats tbody th{text-align:left;color:var(--muted)}.stats .total th,.stats .total td{font-weight:800;font-size:17px;color:var(--text);border:0}
+.stats td.best{color:#ffd34d!important}
+.curves{width:100%;height:auto;display:block;touch-action:pan-y}
+.curves text{font-size:10px;fill:var(--muted)}.curves .on,.curves .name{fill:var(--text);font-weight:700}
+.curves .grid{stroke:#4a344266}.curves .zero{stroke:var(--muted)}.curves .cursor{stroke:#f6ece488;stroke-dasharray:3 3}
+.curves polyline{fill:none;stroke-width:2;stroke-linejoin:round}.curves circle{stroke:var(--panel);stroke-width:2}
+.reading{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;margin:6px 0 10px}.reading>b{width:100%}
+.alldata{margin-bottom:12px}.alldata summary{cursor:pointer;color:var(--muted);padding:6px}

@@ -41,3 +41,12 @@ body[data-view=players] .game-buttons{display:flex!important}
 .modal .opts button,.modal input,.modal select{padding:11px}
 .notice{margin:0 8px 8px;padding:7px 10px;border-radius:10px;background:#2e202c;border:1px solid var(--line);text-align:center}
 .notice.mine{background:var(--accent);color:#22110a;font-weight:700}
+
+.pickfoot{bottom:-12px;margin:10px -12px 8px;padding:10px 12px}
+/* mode hybride */
+.hybrid{max-width:440px;margin:10px auto;padding:10px 12px;border:1px solid var(--line);border-radius:12px;text-align:left}
+.hybrid.on{border-color:var(--accent)}
+.hybrid label{display:flex;gap:10px;align-items:center}.hybrid label small{display:block;color:var(--muted)}.hybrid input[type=checkbox]{width:22px;height:22px;flex:none}
+.localrow{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px}.localrow input{flex:1;min-width:0}
+.seats{display:flex;gap:6px;align-items:center;margin:0 8px 8px}.seats small{color:var(--muted)}
+.seats button{flex:1;padding:7px;border-color:var(--pc);overflow:hidden;text-overflow:ellipsis}.seats button.on{background:var(--pc);color:#1c0d0d;font-weight:800}

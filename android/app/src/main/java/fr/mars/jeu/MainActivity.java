@@ -2,7 +2,6 @@ package fr.mars.jeu;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -171,6 +170,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void leave() {
             stop();
+        }
+
+        @JavascriptInterface
+        public void quit() {
+            runOnUiThread(MainActivity.this::finish);
         }
 
         @JavascriptInterface
@@ -424,11 +428,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        new AlertDialog.Builder(this)
-                .setMessage("Quitter le jeu ? Une partie non sauvegardée sera perdue.")
-                .setPositiveButton("Quitter", (dialog, which) -> finish())
-                .setNegativeButton("Rester", null)
-                .show();
+        // La question est posée par la page, dans le style du jeu ; si elle ne répond pas, on quitte.
+        web.evaluateJavascript("typeof onBack === 'function' && (onBack(), true)", done -> {
+            if (!"true".equals(done)) finish();
+        });
     }
 
     @Override

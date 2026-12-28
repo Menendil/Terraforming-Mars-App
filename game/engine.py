@@ -123,6 +123,7 @@ class Game:
         self.active = 0
         self.over = False
         self.stage = "setup"
+        self.stats = []        # relevés pour les courbes de fin de partie : un au départ, puis un par génération
         self.log = []          # journal : une entrée par action, avec ce qu'elle a changé
         self.queue = deque()   # fonctions ou Decision à traiter, dans l'ordre
         self._front = None     # tâches ajoutées par la tâche en cours
@@ -186,14 +187,27 @@ class Game:
                 break
         return None
 
-    def answer(self, picks, seat=None):
-        d = self.pending() if seat is None else self.pending_for(seat)
+    @staticmethod
+    def check(d, picks):
+        """Vérifie des choix sans rien changer à la partie."""
         if d is None:
             raise ValueError("Aucune décision en attente")
         picks = list(picks)
         if (len(set(picks)) != len(picks) or not d.min <= len(picks) <= d.max
                 or any(not isinstance(i, int) or not 0 <= i < len(d.options) for i in picks)):
             raise ValueError("Choix invalide")
+        return picks
+
+    def followup(self, d):
+        """Les préludes qui suivent une corporation : l'écran propose les deux choix ensemble."""
+        if d is None or d.extra.get("step") != "corporation":
+            return None
+        return next((x for x in self.queue if isinstance(x, Decision) and x.player is d.player
+                     and x.extra.get("step") == "preludes"), None)
+
+    def answer(self, picks, seat=None):
+        d = self.pending() if seat is None else self.pending_for(seat)
+        picks = self.check(d, picks)
         self.queue.remove(d)
         self._collect(lambda: d.then([d.options[i] for i in picks]))
         self.run()
@@ -291,13 +305,13 @@ class Game:
         def corporation(p, corps, cards):
             self.ask(p, f"{p.name} : choisissez votre corporation", [{"card": c} for c in corps],
                      lambda s: chosen.setdefault(p.index, {}).update(corp=s[0]["card"]),
-                     kind="cards", refs=cards, parallel=self.parallel)
+                     kind="cards", refs=cards, parallel=self.parallel, step="corporation")
 
         def keep_preludes(p, preludes, cards):
             if self.prelude:
                 self.ask(p, f"{p.name} : gardez 2 préludes", [{"card": c} for c in preludes],
                          lambda s: chosen[p.index].update(preludes=[o["card"] for o in s]),
-                         2, 2, kind="cards", refs=cards, parallel=self.parallel)
+                         2, 2, kind="cards", refs=cards, parallel=self.parallel, step="preludes")
 
         rows = list(zip(self.players, offers, hands))
         if self.parallel:  # tout le monde choisit en même temps
@@ -1132,6 +1146,8 @@ class Game:
     def advance(self):
         """File vide : enchaîne les phases. False = un joueur doit choisir son action."""
         if self.stage in ("setup", "research"):
+            if self.stage == "setup":
+                self.record("Départ")
             self.stage, self.active = "actions", self.first
             self.start_turn()
         elif self.stage == "actions":
@@ -1159,6 +1175,7 @@ class Game:
 
     def production(self):
         end = (self.generation >= self.last_generation) if self.solo else self.terraformed()
+        self.record(str(self.generation))
         self.note("Derniers revenus" if end else f"— Génération {self.generation + 1} : revenus —", kind="income")
         for p in self.players:
             p.res["heat"] += p.res["energy"]
@@ -1215,8 +1232,14 @@ class Game:
         self.choose(p, "Dernière conversion : poser une forêt avec vos plantes ?",
                     [("Poser une forêt", yes), ("Terminer", lambda: None)], auto=False)
 
+    def record(self, label):
+        """Relevé des points et des productions de chacun, pour les courbes de fin de partie."""
+        self.stats.append({"label": label, "players": [{"score": self.score(p), "prod": dict(p.prod)}
+                                                       for p in self.players]})
+
     def finish(self):
         self.over = True
+        self.record("Fin")
         self.note("Fin de la partie", kind="end")
 
     # -------------------------------------------------------------------- score

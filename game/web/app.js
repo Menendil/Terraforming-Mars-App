@@ -1,4 +1,4 @@
-let veilTimer, S = null, picks = [], tab = "hand", veil = false, seen = null, peek = false;
+let veilTimer, S = null, picks = [], picks2 = [], tab = "hand", veil = false, seen = null, peek = false;
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const COLORS = [0, 1, 2, 3, 4].map(i => `var(--p${i})`);
@@ -6,20 +6,39 @@ const COLORS = [0, 1, 2, 3, 4].map(i => `var(--p${i})`);
 async function api(path, body) {
   const r = await fetch("/api/" + path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
   const data = await r.json();
-  if (!r.ok) return alert(data.error);
+  if (!r.ok) return alertBox(data.error);
   if (path === "new" || path === "load") forgetFeed();
   const prev = S;
   S = data.none ? null : data;
-  picks = []; peek = false;
+  picks = []; picks2 = []; peek = false;
   // En partie à deux, on cache l'écran quand la main change de joueur.
   if (S && !S.solo && !S.over) { if (seen !== null && seen !== S.viewer) { veil = true; tab = "hand"; clearTimeout(veilTimer); veilTimer = setTimeout(() => { veil = false; renderOverlay(); }, 1000); } seen = S.viewer; }
   render();
   celebrate(prev);
 }
-const act = ({auto, usable, ...action}) => {
+/* ---------- questions et messages, dans le style du jeu ---------- */
+let closeDialog = null;
+function confirmBox(title, text = "", ok = "Confirmer", no = "Annuler", icon = "❔") {
+  closeDialog?.(false);
+  return new Promise(done => {
+    const box = Object.assign(document.createElement("div"), {id: "dialog"});
+    box.innerHTML = `<div class="ask" role="alertdialog" aria-modal="true"><div class="askicon">${icon}</div><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}
+      <div class="askbuttons">${no ? `<button data-v="0">${esc(no)}</button>` : ""}<button class="primary" data-v="1">${esc(ok)}</button></div></div>`;
+    closeDialog = answer => { closeDialog = null; box.remove(); done(answer); };
+    box.onclick = e => {
+      if (e.target === box) closeDialog(false);
+      else if (e.target.dataset.v) closeDialog(e.target.dataset.v === "1");
+    };
+    document.body.append(box);
+    box.querySelector(".primary").focus();
+  });
+}
+const alertBox = text => confirmBox(text, "", "OK", "", "ℹ️");
+
+const act = async ({auto, usable, ...action}) => {
   // Passer et finir son tour sont définitifs : on demande confirmation.
-  if (action.type === "pass" && !confirm("Passer ? Vous ne jouerez plus avant la génération suivante.")) return;
-  if (action.type === "end" && !confirm("Finir votre tour ?")) return;
+  if (action.type === "pass" && !await confirmBox("Passer pour cette génération ?", "Vous ne jouerez plus avant la génération suivante.", "Passer", "Continuer à jouer", "⏭️")) return;
+  if (action.type === "end" && !await confirmBox("Finir votre tour ?", "La main passe au joueur suivant.", "Finir mon tour", "Annuler", "✋")) return;
   return api("act", {action});
 };
 const answer = p => api("answer", {picks: p});
@@ -323,10 +342,10 @@ function saveWindow() {
 async function save() {
   const name = $("#savename").value;
   const list = await (await fetch("/api/saves")).json();
-  if (list.some(s => s.name === name.trim()) && !confirm("Remplacer la sauvegarde « " + name + " » ?")) return;
+  if (list.some(s => s.name === name.trim()) && !await confirmBox("Remplacer la sauvegarde ?", "« " + name + " » existe déjà.", "Remplacer", "Annuler", "💾")) return;
   const r = await fetch("/api/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})});
   const data = await r.json();
-  if (!r.ok) return alert(data.error);
+  if (!r.ok) return alertBox(data.error);
   $("#overlay").innerHTML = `<div class="modal"><h2>Partie sauvegardée</h2><p>${esc(data.saved)}<br><small>${esc(data.folder)}</small></p><button class="primary" onclick="render()">Continuer</button></div>`;
 }
 let saves = [];
@@ -335,8 +354,8 @@ async function loadWindow() {
   const rows = saves.map((s, i) => `<button onclick="loadGame(${i})"><b>${esc(s.name)}</b><br><small>${esc(s.players.join(" / "))} · génération ${s.generation} · ${esc(s.date)}</small></button>`).join("");
   $("#overlay").innerHTML = `<div class="modal"><h2>Charger une partie</h2><div class="opts">${rows || "<p>Aucune sauvegarde.</p>"}<button onclick="S ? render() : newGameScreen()">Annuler</button></div></div>`;
 }
-function loadGame(i) {
-  if (S && !S.over && !confirm("La partie en cours non sauvegardée sera perdue. Continuer ?")) return;
+async function loadGame(i) {
+  if (S && !S.over && !await confirmBox("Charger cette partie ?", "La partie en cours non sauvegardée sera perdue.", "Charger", "Annuler", "📂")) return;
   seen = -1; tab = "hand";
   api("load", {name: saves[i].name});
 }
@@ -379,7 +398,7 @@ function replay(n) {
   const e = S.log.find(x => x.n === n);
   if (!e) return;
   const card = e.card && publicCards().find(c => c.name === e.card);
-  const map = e.c.length ? boardSVG(e.c).replace('id="board"', 'class="miniboard"').replace(/id="(planet|land|sea)"/g, 'id="$1-m"').replace(/url\(#(planet|land|sea)\)/g, "url(#$1-m)").replace(/onclick="answer[^"]*"/g, "") : "";
+  const map = e.c.length ? boardSVG(e.c).replace('id="board"', 'class="miniboard"').replace(/id="(planet|land|sea)"/g, 'id="$1-m"').replace(/url\(#(planet|land|sea)\)/g, "url(#$1-m)") : "";
   $("#zoom").innerHTML = `<div class="detail" style="--pc:${entryColor(e)}"><h3><span class="ki">${kindIcon(e.k)}</span> ${esc(e.t)}</h3>
     <div class="changes big">${changesHTML(e)}</div>${map}${card ? cardHTML(card) : ""}<small>Touchez pour fermer</small></div>`;
 }
@@ -484,7 +503,7 @@ function celebrate(prev) {
   for (const [id, at] of fresh) if (Date.now() - at > 3500) fresh.delete(id);
   const known = fresh.size, same = feed();
   if (fresh.size > known) render();   // pour faire « tomber » les nouvelles tuiles
-  if (same && prev && prev.players.length === S.players.length) animate(prev);
+  if (same && !veil && prev && prev.players.length === S.players.length) animate(prev);
 }
 
 /* ---------- carte de Mars, jalons et récompenses ---------- */
@@ -586,6 +605,22 @@ function clearBans() { banned.clear(); saveBans(); drawBans(); }
 function closeBans() { $("#bans").remove(); picking = null; saveBans(); }
 
 /* ---------- plateau ---------- */
+// Tuiles spéciales : nom français et dessin, d'après la carte qui les a posées.
+const TILES = {"Mining Rights": ["Mine", "⛏️"], "Mining Area": ["Mine", "⛏️"], "Mohole Area": ["Cratère (Mohole)", "🕳️"],
+  "Nuclear Zone": ["Zone nucléaire", "☢️"], "Natural Preserve": ["Réserve naturelle", "🌿"], "Ecological Zone": ["Zone écologique", "🐾"],
+  "Industrial Center": ["Centre industriel", "🏭"], "Commercial District": ["Quartier commercial", "🏬"],
+  "Restricted Area": ["Zone interdite", "🚫"], "Lava Flows": ["Coulées de lave", "🌋"], "Capital": ["Capitale", "★"],
+  "Noctis City": ["Noctis", ""], "Lava Tube Settlement": ["Colonie en tunnel de lave", ""], "Urbanized Area": ["Zone urbanisée", ""], "Immigrant City": ["Ville d'immigrants", ""]};
+const TILE_KIND = {ocean: ["Océan", "+2 M€ pour chaque tuile posée à côté."], greenery: ["Forêt", "1 PV, et 1 PV pour chaque ville voisine."],
+  city: ["Ville", "1 PV par forêt voisine à la fin de la partie."], capital: ["Capitale", "Compte comme une ville : 1 PV par forêt voisine à la fin de la partie."], special: ["Tuile spéciale", ""]};
+function tileInfo(id) {
+  const c = S.cells.find(x => x.id === id), p = S.players[c.owner];
+  const [kind, rule] = TILE_KIND[c.tile], name = TILES[c.card]?.[0] || kind;
+  const card = c.card && p?.played.find(x => x.name === c.card);
+  const owner = p ? `Posée par <b style="color:${COLORS[c.owner]}">${esc(p.name)}</b>` : c.owner === -1 ? "Tuile neutre" : "N'appartient à personne";
+  $("#zoom").innerHTML = `<div class="detail" style="--pc:${p ? COLORS[c.owner] : "var(--line)"}"><h3>${TILES[c.card]?.[1] || ""} ${esc(name)}</h3>
+    <div>${owner}</div>${rule ? `<div>${rule}</div>` : ""}${card ? cardHTML(card) : ""}<small>Touchez pour fermer</small></div>`;
+}
 const BONUS = {steel: "steel", titanium: "titanium", plants: "plants", card: null, heat: "heat"};
 function boardSVG(hot = []) {
   const d = S.decision, targets = d && d.kind === "space" && !hot.length ? d.options.map(o => o.space) : [];
@@ -601,7 +636,7 @@ function boardSVG(hot = []) {
     const fill = c.tile === "ocean" ? "url(#sea)" : c.tile === "greenery" ? "#3f8f45" : c.tile ? "#8f939c" : "url(#land)";
     const target = targets.indexOf(c.id);
     const state = hot.includes(c.id) ? "hot" : Date.now() - (fresh.get(c.id) || 0) < 3500 ? "fresh" : "";
-    s += `<g class="${state}" ${target >= 0 ? `onclick="answer([${target}])" style="cursor:pointer"` : ""}><polygon class="cell ${target >= 0 ? "target" : ""}" points="${pts}" fill="${fill}"/>`;
+    s += `<g class="${state}" ${target >= 0 ? `onclick="answer([${target}])" style="cursor:pointer"` : c.tile && !hot.length ? `onclick="tileInfo('${c.id}')" style="cursor:pointer"` : ""}><polygon class="cell ${target >= 0 ? "target" : ""}" points="${pts}" fill="${fill}"/>`;
     if (!c.tile) {
       if (c.kind === "ocean") s += `<polygon points="${pts}" fill="#2f9df0" opacity=".62"/><path d="M${x-13} ${y+17}q6-6 13 0t13 0" stroke="#bfe6ff" fill="none" stroke-width="2"/>`;
       if (c.kind === "volcanic") s += `<path d="M${x-14} ${y+22}l10-13h8l10 13z" fill="#4a1c18"/><path d="M${x-3} ${y+9}l3-7 3 7z" fill="#ffb02e"/>`;
@@ -614,7 +649,7 @@ function boardSVG(hot = []) {
     } else if (c.tile === "ocean") s += `<path d="M${x-18} ${y-4}q9-8 18 0t18 0M${x-18} ${y+9}q9-8 18 0t18 0" stroke="#d6f0ff" fill="none" stroke-width="2.5"/>`;
     else if (c.tile === "greenery") for (const [dx, dy] of [[-12, 6], [2, -8], [13, 9]]) s += `<path d="M${x+dx} ${y+dy+9}v-6" stroke="#4a2c14" stroke-width="3"/><path d="M${x+dx-9} ${y+dy+4}l9-16 9 16z" fill="#a8e063" stroke="#1f5d28"/>`;
     else if (c.tile === "city" || c.tile === "capital") s += `<path d="M${x-21} ${y+14}a21 21 0 0142 0z" fill="#d9f1f7" stroke="#456" stroke-width="2"/><path d="M${x-12} ${y+13}v-13h8v13M${x} ${y+13}v-20h9v20" fill="#59606e"/>${c.tile === "capital" ? `<text x="${x}" y="${y-13}" text-anchor="middle" font-size="16">★</text>` : ""}`;
-    else s += `<path d="M${x} ${y-17}l15 9v17l-15 9-15-9v-17z" fill="#ffd34d" stroke="#6b4a10" stroke-width="2"/><title>${esc(c.card || "")}</title>`;
+    else s += `<path d="M${x} ${y-17}l15 9v17l-15 9-15-9v-17z" fill="#ffd34d" stroke="#6b4a10" stroke-width="2"/><text x="${x}" y="${y+7}" text-anchor="middle" font-size="19">${TILES[c.card]?.[1] || "✦"}</text><title>${esc(TILES[c.card]?.[0] || "Tuile spéciale")}</title>`;
     const owner = c.owner ?? c.claimed;
     if (owner != null) s += `<circle cx="${x}" cy="${y+22}" r="7" fill="${owner < 0 ? "#ddd" : COLORS[owner]}" stroke="#1a0c0c" stroke-width="2"/>`;
     s += "</g>";
@@ -695,17 +730,64 @@ function fitHeader() {
 }
 addEventListener("resize", fitHeader);
 
+/* ---------- fin de partie : détail des points et courbes ---------- */
+const PARTS = ["NT", "Jalons", "Récompenses", "Forêts", "Villes", "Cartes"];
+let endTab = "result", endPart = "total", endRes = "megacredits", endAt = null;
+const endSet = (key, v) => { if (key === "tab") { endTab = v; endAt = null; } else if (key === "part") endPart = v; else if (key === "res") endRes = v; else if (endAt === v) return; else endAt = v; renderOverlay(); };
+const who = i => `<span class="dot" style="background:${COLORS[i]}"></span> ${esc(S.players[i].name)}`;
+function resultTable() {
+  const best = Math.max(...S.players.map(p => p.score.total));
+  const row = (label, key, cls = "") => `<tr class="${cls}"><th>${label}</th>${S.players.map(p => `<td class="${key === "total" && p.score.total === best ? "best" : ""}">${p.score[key]}</td>`).join("")}</tr>`;
+  return `<table class="stats"><thead><tr><th></th>${S.players.map((p, i) => `<th>${who(i)}<small>${esc(p.corp || "")}</small></th>`).join("")}</tr></thead>
+    <tbody>${PARTS.map(k => row(k, k)).join("")}${row("Total", "total", "total")}</tbody></table>`;
+}
+/* Une courbe par joueur ; toucher une génération affiche ses valeurs sous le graphique. */
+function curves(value) {
+  const stats = S.stats, n = stats.length, series = S.players.map((_, i) => stats.map(s => value(s.players[i])));
+  const all = series.flat(), low = Math.min(0, ...all), top = Math.max(1, ...all);
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200].find(s => (top - low) / s <= 5) || 500;
+  const y0 = Math.floor(low / step) * step, y1 = Math.ceil(top / step) * step;
+  const L = 30, R = 276, T = 10, B = 180, X = k => L + (R - L) * (n > 1 ? k / (n - 1) : 0), Y = v => B - (B - T) * (v - y0) / (y1 - y0);
+  const at = Math.min(endAt ?? n - 1, n - 1);
+  let g = "";
+  for (let v = y0; v <= y1; v += step) g += `<line x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}" class="${v === 0 ? "zero" : "grid"}"/><text x="${L - 6}" y="${Y(v) + 3.5}" text-anchor="end">${v}</text>`;
+  stats.forEach((s, k) => { g += `<text x="${X(k)}" y="${B + 15}" text-anchor="middle" class="${k === at ? "on" : ""}">${s.label === "Départ" ? "Dép." : s.label}</text>`; });
+  g += `<line x1="${X(at)}" x2="${X(at)}" y1="${T}" y2="${B}" class="cursor"/>`;
+  series.forEach((v, i) => { g += `<polyline points="${v.map((x, k) => `${X(k)},${Y(x)}`).join(" ")}" style="stroke:${COLORS[i]}"/>`; });
+  series.forEach((v, i) => { g += `<circle cx="${X(at)}" cy="${Y(v[at])}" r="4.5" style="fill:${COLORS[i]}"/>`; });
+  const ends = series.map((v, i) => ({i, y: Y(v[n - 1])})).sort((a, b) => a.y - b.y);   // noms au bout des courbes, sans chevauchement
+  ends.forEach((e, k) => { if (k) e.y = Math.max(e.y, ends[k - 1].y + 13); });
+  const over = Math.max(0, ends.at(-1).y - B);
+  for (const e of ends) { const name = S.players[e.i].name; g += `<circle cx="${R + 10}" cy="${e.y - over}" r="3.5" style="fill:${COLORS[e.i]};stroke:none"/><text x="${R + 17}" y="${e.y - over + 3.5}" class="name">${esc(name.length > 9 ? name.slice(0, 8) + "…" : name)}</text>`; }
+  const w = n > 1 ? (R - L) / (n - 1) : R - L;
+  stats.forEach((_, k) => { g += `<rect x="${X(k) - w / 2}" y="0" width="${w}" height="${B + 20}" fill="transparent" onpointerenter="endSet('at',${k})" onclick="endSet('at',${k})"/>`; });
+  const label = s => s.label === "Départ" ? "Au départ" : s.label === "Fin" ? "Fin de partie" : "Fin de génération " + s.label;
+  return `<svg class="curves" viewBox="0 0 345 200">${g}</svg>
+    <div class="reading"><b>${label(stats[at])}</b>${series.map((v, i) => `<span>${who(i)} <b>${v[at]}</b></span>`).join("")}</div>
+    <details class="alldata"><summary>Toutes les valeurs</summary><table class="stats"><thead><tr><th>Génération</th>${S.players.map((_, i) => `<th>${who(i)}</th>`).join("")}</tr></thead>
+    <tbody>${stats.map((s, k) => `<tr><th>${s.label}</th>${series.map(v => `<td>${v[k]}</td>`).join("")}</tr>`).join("")}</tbody></table></details>`;
+}
+function endStats() {
+  const tabs = [["result", "Résultat"], ["points", "Points"], ["prod", "Productions"]];
+  const chips = (list, key, current) => `<div class="tabs small">${list.map(([k, l]) => `<button class="${k === current ? "on" : ""}" onclick="endSet('${key}','${k}')">${l}</button>`).join("")}</div>`;
+  let body = resultTable();
+  if (endTab === "points") body = chips([["total", "Total"], ...PARTS.map(k => [k, k])], "part", endPart) + curves(p => p.score[endPart]);
+  if (endTab === "prod") body = chips(Object.entries(RES).map(([k, [name, icon]]) => [k, icon + name]), "res", endRes) + curves(p => p.prod[endRes]);
+  return `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === endTab ? "on" : ""}" onclick="endSet('tab','${k}')">${l}</button>`).join("")}</div>${body}`;
+}
+
 /* ---------- fenêtres ---------- */
 function renderOverlay() {
   const o = $("#overlay"), d = S.decision;
   if (veil) {
-    o.innerHTML = `<div class="modal" style="background:#140d12"><h2>Passez l'ordinateur à ${esc(S.players[S.viewer].name)}</h2></div>`;
+    const name = esc(S.players[S.viewer].name);
+    o.innerHTML = window.MOBILE ? `<div class="modal veil" style="--pc:${COLORS[S.viewer]}"><div class="askicon">📱</div><h2>Passez le téléphone à<br><b>${name}</b></h2><button class="primary" onclick="unveil()">Je suis ${name}</button></div>`
+      : `<div class="modal" style="background:#140d12"><h2>Passez l'ordinateur à ${name}</h2></div>`;
     o.style.background = "#140d12";
     return;
   }
   o.style.background = "";
   if (S.over) {
-    const rows = S.players.map((p, i) => `<p style="color:${COLORS[i]}"><b>${esc(p.name)} : ${p.score.total} points</b><br><small>${Object.entries(p.score).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ")}</small></p>`).join("");
     let title = "Mars n'est pas terraformée : perdu.";
     if (S.won) title = "Mars est terraformée : gagné !";
     if (!S.solo) {
@@ -713,19 +795,30 @@ function renderOverlay() {
       const first = S.players.filter(p => key(p) === best);
       title = first.length > 1 ? "Égalité !" : `Victoire de ${esc(first[0].name)}`;
     }
-    o.innerHTML = peek ? "" : `<div class="modal"><h2>${title}</h2>${rows}<button class="primary" onclick="newGameScreen(true)">Nouvelle partie</button> <button onclick="peek=true;renderOverlay()">Voir le plateau</button></div>`;
+    const open = !!o.querySelector("details[open]"), y = o.firstElementChild?.scrollTop || 0;
+    o.innerHTML = peek ? "" : `<div class="modal end"><h2>${title}</h2>${endStats()}<button class="primary" onclick="newGameScreen(true)">Nouvelle partie</button> <button onclick="peek=true;renderOverlay()">Voir le plateau</button></div>`;
+    if (!peek) { const all = o.querySelector("details"); if (all) all.open = open; o.firstElementChild.scrollTop = y; }
     return;
   }
   if (!d || d.kind === "space" || peek) { o.innerHTML = ""; return; }
-  let body;
-  if (d.kind === "cards") {
+  let body, title = d.title;
+  if (d.then) {   // corporation et préludes sur le même écran
+    title = `${S.players[d.player].name} : corporation et préludes`;
+    const part = (n, label, list, chosen, need, fn) => `<h3 class="pickhead ${chosen.length === need ? "done" : ""}"><span>${n}</span>${label}<b>${chosen.length === need ? "✓" : `${chosen.length}/${need}`}</b></h3>
+      <div class="cards big">${list.map((x, i) => cardHTML(x.card, "pick " + (chosen.includes(i) ? "picked" : ""), `onclick="${fn}(${i})"`)).join("")}</div>`;
+    const ready = picks.length === d.min && picks2.length === d.then.min;
+    const chosen = [...picks.map(i => d.options[i]), ...picks2.map(i => d.then.options[i])].map(x => esc(x.card.name)).join(" · ");
+    body = part(1, "Choisissez 1 corporation", d.options, picks, d.min, "toggle") + part(2, `Choisissez ${d.then.min} préludes`, d.then.options, picks2, d.then.min, "toggle2")
+      + (d.refs?.length ? `<h3 class="sep">Vos cartes de départ, à acheter ensuite</h3><div class="cards refs">${d.refs.map(c => cardHTML(c)).join("")}</div>` : "")
+      + `<div class="pickfoot"><small>${chosen || "Rien de choisi pour l'instant"}</small><button class="primary" ${ready ? "" : "disabled"} onclick="api('answer', {picks, then: picks2})">Valider</button></div>`;
+  } else if (d.kind === "cards") {
     const need = d.min === d.max ? `Choisissez ${d.min}` : `Choisissez de ${d.min} à ${d.max}`;
     body = `<p>${need} — ${picks.length} sélectionnée(s)</p><div class="cards">${d.options.map((x, i) => cardHTML(x.card, "pick " + (picks.includes(i) ? "picked" : ""), `onclick="toggle(${i})"`)).join("")}</div>
     ${d.refs?.length ? `<h3 class="sep">Vos cartes et options, pour vous aider à choisir</h3><div class="cards refs">${d.refs.map(c => cardHTML(c)).join("")}</div>` : ""}
     <button class="primary" ${picks.length < d.min || picks.length > d.max ? "disabled" : ""} onclick="answer(picks)">Valider</button>`;
   } else body = `<div class="opts">${d.options.map((x, i) => `<button onclick="answer([${i}])">${esc(x.label)}</button>`).join("")}</div>`;
   const scroll = o.firstElementChild?.scrollTop || 0;
-  o.innerHTML = `<div class="modal"><h2 style="color:${COLORS[d.player]}">${esc(d.title)}</h2>${body} <button onclick="peek=true;render()">Voir le plateau</button></div>`;
+  o.innerHTML = `<div class="modal"><h2 style="color:${COLORS[d.player]}">${esc(title)}</h2>${body} <button onclick="peek=true;render()">Voir le plateau</button></div>`;
   o.firstElementChild.scrollTop = scroll;
 }
 function toggle(i) {
@@ -734,6 +827,15 @@ function toggle(i) {
   else if (picks.length < S.decision.max) picks.push(i);
   renderOverlay();
 }
+
+function toggle2(i) {
+  const max = S.decision.then.max;
+  if (picks2.includes(i)) picks2 = picks2.filter(x => x !== i);
+  else if (picks2.length < max) picks2.push(i);
+  else picks2 = [...picks2.slice(1), i];   // le plus ancien choix laisse sa place
+  renderOverlay();
+}
+function unveil() { veil = false; render(); }
 
 let pay = null;
 function playCard(a) {

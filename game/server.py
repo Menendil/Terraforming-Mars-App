@@ -9,7 +9,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from view import catalog, new_game, replay, state
+from view import answer, catalog, new_game, replay, state
 
 WEB = Path(__file__).parent / "web"
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -84,8 +84,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif GAME is None:
                     raise ValueError("Aucune partie en cours")
                 elif self.path == "/api/answer":
-                    GAME.answer(body["picks"])
-                    HISTORY.append(["answer", body["picks"]])
+                    HISTORY += answer(GAME, body["picks"], body.get("then"))
                 elif self.path == "/api/act":
                     GAME.act(body["action"])
                     HISTORY.append(["act", body["action"]])
