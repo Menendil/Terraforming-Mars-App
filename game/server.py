@@ -1,6 +1,7 @@
 """Serveur local : python server.py  puis ouvrir http://localhost:8000"""
 import json
 import os
+import queue
 import random
 import re
 import sys
@@ -10,6 +11,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import bluetooth
+from link import Link
 from view import answer, catalog, check_colors, new_game, replay, state
 
 WEB = Path(__file__).parent / "web"
@@ -18,6 +21,9 @@ LOCK = threading.Lock()
 GAME = None
 META, HISTORY = {}, []
 SAVES = Path.home() / "mars_saves"  # hors du dossier du jeu : survit aux mises à jour
+PAGES = {"": "index.html", "bluetooth": "pc.html"}
+FILES = {"index.html", "pc.html", "app.js", "mobile.js", "pc.js", "qrcode.js", "style.css", "pc.css"}
+LINK = Link(bluetooth.Windows, SAVES / "bluetooth")  # parties avec des téléphones
 
 
 def save_path(name):
@@ -62,16 +68,46 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/state":
             with LOCK:
                 return self.send(self.screen() if GAME else {"none": True})
-        name = "index.html" if self.path == "/" else self.path.lstrip("/")
-        if name in ("index.html", "app.js", "style.css"):
+        if self.path == "/events":
+            return self.events()
+        name = self.path.split("?")[0].lstrip("/")
+        name = PAGES.get(name, name)
+        if name in FILES:
             return self.send((WEB / name).read_bytes(), TYPES[Path(name).suffix])
         self.send({"error": "introuvable"}, code=404)
+
+    def events(self):
+        """Messages du Bluetooth vers la page, au fil de l'eau (EventSource)."""
+        if self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+            return self.send({"error": "refusé"}, code=403)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        page = LINK.attach()
+        try:
+            while True:
+                try:
+                    text = "data: " + page.get(timeout=10)
+                except queue.Empty:
+                    text = ": toujours là"
+                self.wfile.write((text + "\n\n").encode())
+                self.wfile.flush()
+        except OSError:
+            LINK.detach(page)  # page fermée ou rechargée
 
     def do_POST(self):
         global GAME, META, HISTORY
         # refuse les requêtes venant d'un autre site ouvert dans le navigateur
         if self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "format refusé"}, code=400)
+        if self.path == "/pc":
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                LINK.call(body["call"], body.get("args", []))
+                return self.send({"ok": True})
+            except (ValueError, KeyError, TypeError) as e:
+                return self.send({"error": str(e)}, code=400)
         with LOCK:
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
@@ -109,6 +145,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    daemon_threads = True
     allow_reuse_address = os.name != "nt"  # sous Windows, deux jeux pourraient sinon prendre le même port
 
 

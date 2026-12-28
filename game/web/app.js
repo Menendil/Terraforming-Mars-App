@@ -881,7 +881,7 @@ function renderOverlay() {
   const o = $("#overlay"), d = S.decision;
   if (veil) {
     const name = esc(S.players[S.viewer].name);
-    o.innerHTML = window.MOBILE ? `<div class="modal veil" style="--pc:${COLORS[S.viewer]}"><div class="askicon">📱</div><h2>Passez le téléphone à<br><b>${name}</b></h2><button class="primary" onclick="unveil()">Je suis ${name}</button></div>`
+    o.innerHTML = window.MOBILE ? `<div class="modal veil" style="--pc:${COLORS[S.viewer]}"><div class="askicon">📱</div><h2>Passez ${window.PC ? "l'ordinateur" : "le téléphone"} à<br><b>${name}</b></h2><button class="primary" onclick="unveil()">Je suis ${name}</button></div>`
       : `<div class="modal" style="background:#140d12"><h2>Passez l'ordinateur à ${name}</h2></div>`;
     o.style.background = "#140d12";
     return;
@@ -980,7 +980,7 @@ function newGameScreen(cancel) {
   <label id="draftrow"><input type="checkbox" id="draft"> Draft des cartes (début et chaque génération)</label>
   ${setupHTML()}
   ${banButton()}
-  <button class="primary" onclick="start()">Commencer</button><button onclick="loadWindow()">📂 Charger une partie</button>${cancel ? '<button onclick="render()">Annuler</button>' : ""}</div></div>`;
+  <button class="primary" onclick="start()">Commencer</button><button onclick="loadWindow()">📂 Charger une partie</button><button onclick="location.href='/bluetooth'">📱 Jouer avec des téléphones (Bluetooth)</button>${cancel ? '<button onclick="render()">Annuler</button>' : ""}</div></div>`;
 }
 function modeChanged() {
   const n = +$("#mode").value;

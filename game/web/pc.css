@@ -1,0 +1,14 @@
+/* version PC avec téléphones : l'affichage large de style.css, plus le salon */
+#app>header>button,.myres{display:none}
+.notice{margin:0 12px 10px;padding:8px 14px;border-radius:10px;background:#2e202c;border:1px solid var(--line);text-align:center}
+.notice.mine{background:var(--accent);color:#22110a;font-weight:700}
+.game-buttons{display:flex;gap:8px;flex-wrap:wrap}.game-buttons button{flex:1}
+.qr{background:#fff;padding:12px;border-radius:12px;width:210px;margin:0 auto 8px}.qr svg{display:block;width:100%;height:auto}
+.hybrid{max-width:440px;margin:10px auto;padding:10px 12px;border:1px solid var(--line);border-radius:12px;text-align:left}
+.hybrid.on{border-color:var(--accent)}
+.hybrid label{display:flex;gap:10px;align-items:center}.hybrid label small{display:block;color:var(--muted)}
+.localrow{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px}.localrow input{flex:1;min-width:0}
+.seats{display:flex;gap:6px;align-items:center;margin:0 12px 8px}
+.seats button{border-color:var(--pc)}.seats button.on{background:var(--pc);color:#1c0d0d;font-weight:800}
+.lobbyname{display:flex;align-items:center;justify-content:center;gap:10px;margin:7px 0}
+.modal{min-width:min(460px,100%)}

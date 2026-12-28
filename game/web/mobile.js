@@ -107,7 +107,7 @@ function lobbyColor(i) {
 const localNames = () => lobby.mine.map(i => lobby.players[i]);
 function hybridHTML() {
   const on = hybrid || lobby.mine.length > 1, names = localNames();
-  return `<div class="hybrid ${on ? "on" : ""}"><label><input type="checkbox" ${on ? "checked" : ""} onchange="setHybrid(this.checked)"> <span><b>📱 Mode hybride</b><small>Plusieurs joueurs se passent ce téléphone</small></span></label>
+  return `<div class="hybrid ${on ? "on" : ""}"><label><input type="checkbox" ${on ? "checked" : ""} onchange="setHybrid(this.checked)"> <span><b>📱 Mode hybride</b><small>Plusieurs joueurs se passent cet appareil</small></span></label>
     ${on ? names.map((n, i) => `<div class="localrow"><b style="color:${COLORS[lobby.mine[i]]}">${esc(n)}</b>${i ? `<button onclick="removeLocal(${i})">Retirer</button>` : "<small>vous</small>"}</div>`).join("")
       + (lobby.players.length < 5 ? `<div class="localrow"><input id="localname" maxlength="20" placeholder="Nom du joueur à ajouter"><button class="primary" onclick="addLocal()">Ajouter</button></div>` : "<small>La partie est complète.</small>") : ""}</div>`;
 }
@@ -175,7 +175,10 @@ function onNative(msg) {
     hello();
   } else if (msg.type === "qr") {
     const found = /^MARS:(\d{4})$/.exec(msg.text);
-    if (found) joinCode(found[1]); else alertBox("Ce QR code ne vient pas du jeu.");
+    const pc = /^MARS@((?:[0-9A-F]{2}:){5}[0-9A-F]{2})$/.exec(msg.text);
+    if (found) joinCode(found[1]);
+    else if (pc) { waiting("Connexion au PC…", "Le PC hôte doit garder sa fenêtre ouverte."); Native.join(pc[1]); }
+    else alertBox("Ce QR code ne vient pas du jeu.");
   } else if (msg.type === "lobby") {
     lobby = msg;
     if (!S) useColors(lobby.colors);
@@ -230,7 +233,7 @@ render = function () {
   let note = mine ? (S.decision ? "À vous de choisir" : "À vous de jouer") : S.over ? "" : "En attente de " + (others.join(", ") || S.players[S.turn].name);
   if (S.offline.length) note += ` · Déconnecté : ${S.offline.join(", ")}`;
   if (note) header.insertAdjacentHTML("afterend", `<div class="notice ${mine ? "mine" : ""}">${esc(note)}</div>`);
-  if (S.mine.length > 1) header.insertAdjacentHTML("afterend", `<div class="seats"><small>📱 Ce téléphone</small>${S.mine.map(i => `<button class="${i === S.viewer ? "on" : ""}" style="--pc:${COLORS[i]}" ${i === S.viewer ? "" : `onclick="api('view', {seat: ${i}})"`}>${esc(S.players[i].name)}</button>`).join("")}</div>`);
+  if (S.mine.length > 1) header.insertAdjacentHTML("afterend", `<div class="seats"><small>📱 Cet appareil</small>${S.mine.map(i => `<button class="${i === S.viewer ? "on" : ""}" style="--pc:${COLORS[i]}" ${i === S.viewer ? "" : `onclick="api('view', {seat: ${i}})"`}>${esc(S.players[i].name)}</button>`).join("")}</div>`);
   $("#side").insertAdjacentHTML("beforeend", `<div class="game-buttons">${S.host ? '<button onclick="showInvite()">Code / QR</button><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="newGameScreen()">Retour au salon</button>' : '<button onclick="quitGame()">Quitter</button>'}</div>`);
   drawNav();
   fitHeader();  // la barre a grandi avec les ressources : les bulles se placent dessous

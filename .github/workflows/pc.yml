@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Tests de la liaison
+        run: python test_link.py
       - name: Construire Mars.exe
         run: |
           pip install pyinstaller==6.11.1
@@ -25,6 +27,7 @@ jobs:
           ./dist/Mars.exe 8123 --no-browser &
           for i in $(seq 30); do curl -sf localhost:8123/ > /dev/null && break; sleep 1; done
           curl -sf localhost:8123/app.js > /dev/null
+          curl -sf localhost:8123/bluetooth > /dev/null
           curl -sf localhost:8123/api/catalog > /dev/null
           curl -sf -H "Content-Type: application/json" localhost:8123/api/new \
             -d '{"names": ["Ana", "Bob"], "ext": {"venus": "both", "colonies": "both", "promo": "cards"}}' | grep -q '"venus": 0'

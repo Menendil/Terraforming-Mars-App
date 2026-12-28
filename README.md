@@ -40,7 +40,9 @@ Pendant la partie, le téléphone hôte s'appelle « Mars-1234 » en Bluetooth ;
 ## Version PC (Windows)
 
 Onglet **Actions** → « PC Windows » → téléchargez **mars-pc**, décompressez et lancez `Mars.exe` : le jeu s'ouvre dans
-le navigateur, sans internet. De 1 à 5 joueurs sur le même PC ; elle ne rejoint pas une partie Bluetooth.
+le navigateur, sans internet. De 1 à 5 joueurs sur le même PC, ou
+« Jouer avec des téléphones » en Bluetooth (Windows 10 ou 11) : le PC rejoint un téléphone hôte avec son code à
+4 chiffres, ou héberge la partie et affiche un QR code à scanner. Gardez la fenêtre noire ouverte.
 
 ## Extensions
 
