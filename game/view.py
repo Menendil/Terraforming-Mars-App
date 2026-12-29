@@ -1,4 +1,5 @@
 """Ce que l'interface reçoit, et le rejeu d'une sauvegarde."""
+import ai
 import texts
 from automa import LEVELS
 from engine import COLONIES, FR, MECHANICS, STANDARDS, Game, load, special_actions
@@ -29,6 +30,37 @@ def automa_level(body, names):
     if level and (level not in LEVELS or len(names) != 1):
         raise ValueError("MarsBot joue contre un seul joueur")
     return level or None
+
+
+def add_ais(body, seats):
+    """Ajoute les joueurs IA demandés à la liste [(nom, couleur)] ; renvoie leur niveau, dans le même ordre."""
+    wanted = body.get("ai") or {}
+    n, level = wanted.get("count", 0), wanted.get("level")
+    if not n:
+        return []
+    if type(n) is not int or level not in ai.LEVELS or not 1 <= n <= 5 - len(seats):
+        raise ValueError("Nombre ou niveau d'IA impossible")
+    used, colors = {s[0].lower() for s in seats}, {s[1] for s in seats}
+    for name in [x for x in ("Ada", "Vega", "Orion", "Lyra", "Atlas", "Nova", "Titus", "Selene", "Hugo")
+                 if x.lower() not in used][:n]:
+        color = next(k for k in range(PALETTE) if k not in colors)
+        colors.add(color)
+        seats.append((name, color))
+    return [level] * n
+
+
+def ai_table(meta):
+    """Les joueurs IA d'une partie, ou None. meta["ais"] : le niveau de chaque place, None pour un humain."""
+    brains = {i: ai.Brain(level) for i, level in enumerate(meta.get("ais") or []) if level}
+    return ai.Table(brains, lambda history: replay({"meta": meta, "history": history})) if brains else None
+
+
+def ai_turn(game, table):
+    """La place de l'IA qui doit jouer maintenant, ou None."""
+    if not table or game.over:
+        return None
+    return next((i for i in table.brains if game.pending_for(i)
+                 or (not game.queue and game.stage == "actions" and game.active == i)), None)
 
 
 def new_game(meta):

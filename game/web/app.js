@@ -496,7 +496,7 @@ function replay(n) {
 let feedSeen = null, feedQueue = [], feedTimer = null;
 function forgetFeed() {
   handsSeen.clear(); chosenCards.clear();
-  feedSeen = null; feedQueue = [];
+  feedSeen = null; feedQueue = []; aiAsked = null;
   const box = $("#feed");
   if (box) box.innerHTML = "";
 }
@@ -602,14 +602,18 @@ function celebrate(prev) {
 }
 
 /* ---------- carte de Mars, jalons et récompenses ---------- */
-let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}, automa: "", scores: true}, goalData = null, extData = null, picking = null;
+let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}, automa: "", scores: true, ais: 0, aiLevel: "normal"}, goalData = null, extData = null, picking = null;
 try { Object.assign(setup, JSON.parse(memory.get("setup") || "{}")); } catch { /* réglage illisible : valeurs par défaut */ }
 const BOT_LEVELS = [["", "Personne : solo classique"], ["easy", "MarsBot, facile"], ["normal", "MarsBot, normal"], ["hard", "MarsBot, difficile"], ["brutal", "MarsBot, brutal"]];
 const BOT_TEXT = {"": "Terraformez Mars avant la dernière génération.", easy: "Il avance moins vite et vaut 5 de moins dans chaque récompense.",
   normal: "Un adversaire automatique : faites mieux que son score.", hard: "Ses cartes lui rapportent des points et il vise plus tôt les jalons.", brutal: "Comme difficile, avec une carte de plus à chaque génération."};
 /* MarsBot ne joue que contre un joueur seul. */
 const alone = () => window.MOBILE ? lobby?.players.length === 1 : $("#mode")?.value === "1";
-const withBot = () => alone() && setup.automa ? setup.automa : null;
+/* Joueurs IA : ils prennent de vrais sièges, jusqu'à 5 joueurs en tout. */
+const AI_LEVELS = [["easy", "Facile"], ["normal", "Normal"], ["hard", "Difficile"]];
+const humans = () => window.MOBILE ? lobby?.players.length || 1 : +($("#mode")?.value || 2);
+const aiCount = () => Math.min(setup.ais, 5 - humans());
+const withBot = () => alone() && !aiCount() && setup.automa ? setup.automa : null;
 /* Contre MarsBot, les extensions n'apportent que leurs cartes. */
 const extNow = () => withBot() ? Object.fromEntries(Object.entries(setup.ext).filter(([, v]) => ["cards", "both"].includes(v)).map(([k]) => [k, "cards"])) : setup.ext;
 const goalCount = () => `Jalons ${setup.milestones.length}/5 · récompenses ${setup.awards.length}/5`;
@@ -619,10 +623,13 @@ function setupHTML() {
   let preview = "";
   if (goalData && setup.goals === "map" && setup.map !== "random")
     preview = ["milestones", "awards"].map(k => goalData[k].filter(g => g.map === setup.map).map(g => esc(g.name)).join(", ")).map((t, i) => `<small>${i ? "🥇" : "🏆"} ${t}</small>`).join("");
-  return `${alone() ? `<label class="pickrow">🤖 Adversaire <select onchange="setSetup('automa', this.value)">${BOT_LEVELS.map(([v, l]) => option(v, l, setup.automa)).join("")}</select></label><small>${BOT_TEXT[setup.automa]}</small>` : ""}
+  const room = 5 - humans(), ais = aiCount();
+  const aiRow = room ? `<label class="pickrow">🧠 Joueurs IA <select onchange="setSetup('ais', +this.value)">${[...Array(room + 1).keys()].map(n => option(n, n ? `${n} joueur${n > 1 ? "s" : ""}` : "Aucun", ais)).join("")}</select></label>
+  ${ais ? `<label class="pickrow">Niveau des IA <select onchange="setSetup('aiLevel', this.value)">${AI_LEVELS.map(([v, l]) => option(v, l, setup.aiLevel)).join("")}</select></label><small>Une IA joue comme vous : une corporation, une main, toutes les extensions. Elle ne voit ni votre main ni la pioche.</small>` : ""}` : "";
+  return `${aiRow}${alone() && !ais ? `<label class="pickrow">🤖 Adversaire <select onchange="setSetup('automa', this.value)">${BOT_LEVELS.map(([v, l]) => option(v, l, setup.automa)).join("")}</select></label><small>${BOT_TEXT[setup.automa]}</small>` : ""}
   <label class="pickrow">Carte de Mars <select onchange="setSetup('map', this.value)">${["Tharsis", "Hellas", "Elysium"].map(m => option(m, m, setup.map)).join("")}${option("random", "Au hasard", setup.map)}</select></label>
   <label class="pickrow">Jalons et récompenses <select onchange="setSetup('goals', this.value)">${option("map", "Ceux de la carte", setup.goals)}${option("random", "Au hasard", setup.goals)}${option("custom", "Je choisis", setup.goals)}</select></label>
-  ${alone() && !setup.automa ? "" : `<label><input type="checkbox" ${setup.scores ? "checked" : ""} onchange="setSetup('scores', this.checked)"> Afficher le score des autres joueurs pendant la partie</label>`}
+  ${alone() && !withBot() && !ais ? "" : `<label><input type="checkbox" ${setup.scores ? "checked" : ""} onchange="setSetup('scores', this.checked)"> Afficher le score des autres joueurs pendant la partie</label>`}
   ${extensionsHTML(option)}
   ${setup.goals === "custom" ? `<button class="goalbutton" onclick="openGoals()">${goalCount()}</button>` : preview}`;
 }
@@ -655,7 +662,7 @@ function setSetup(key, value) {
 }
 function setupBody() {
   const custom = {milestones: setup.milestones, awards: setup.awards};
-  return {map: setup.map, ext: extNow(), automa: withBot(), scores: setup.scores, goals: setup.goals === "custom" ? custom : setup.goals};
+  return {map: setup.map, ext: extNow(), automa: withBot(), ai: {count: aiCount(), level: setup.aiLevel}, scores: setup.scores, goals: setup.goals === "custom" ? custom : setup.goals};
 }
 function redrawSetup() {
   const mode = $("#mode");
@@ -836,7 +843,7 @@ function playerHTML(p, i) {
   const tags = Object.entries(p.tags).map(([t, n]) => `<span>${TAG[t]}${n}</span>`).join("");
   const sc = Object.entries(p.score || {}).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
   return `<div class="panel player ${S.turn === i && !S.over ? "turn" : ""}" style="--pc:${COLORS[i]}">
-  <div class="name"><span>${esc(p.name)}${S.first === i && !S.solo ? ' <small class="firstp" title="Premier joueur de la génération">1er</small>' : ""}${p.passed ? " (a passé)" : ""}</span><span class="tr">NT ${p.tr}</span></div>
+  <div class="name"><span>${S.ai?.includes(i) ? "🧠 " : ""}${esc(p.name)}${S.first === i && !S.solo ? ' <small class="firstp" title="Premier joueur de la génération">1er</small>' : ""}${p.passed ? " (a passé)" : ""}</span><span class="tr">NT ${p.tr}</span></div>
   <small>${esc(p.corp || "")} · ${p.handCount} en main${p.score ? ` · <span title="${esc(sc)}">score <b>${p.score.total}</b></span>` : ""}</small><div class="res">${res}</div><div class="tags">${tags}</div>${effectCards(p).length ? `<div class="chips">${effectCards(p).map(chip).join("")}</div>` : ""}${lastAction(i)}</div>`;
 }
 function lastAction(i) {
@@ -927,8 +934,16 @@ function tradeWindow(i) {
 const findAction = (type, key, val) => S.actions.findIndex(a => a.type === type && (key === undefined || a[key] === val));
 const actButton = (i, label, right = "") => `<button ${i < 0 ? "disabled" : `onclick="act(S.actions[${i}])"`}><span>${label}</span><span>${right}</span></button>`;
 
+/* L'écran de l'hôte donne le rythme : chaque coup d'une IA est montré avant de demander le suivant. */
+let aiAsked = null;
+function askAI() {
+  if (S.over || !S.host || S.thinking == null || aiAsked === S.tick) return;
+  const n = aiAsked = S.tick;
+  setTimeout(() => { if (S && S.tick === n && S.thinking != null) api("tick", {n}); }, ["actions", "final_greenery"].includes(S.stage) ? 900 : 60);
+}
 function render() {
   if (!S) return newGameScreen();
+  askAI();
   zoomed = [];
   const sideScroll = $("#side")?.scrollTop || 0;
   const me = S.players[S.viewer];
@@ -1154,13 +1169,12 @@ function newGameScreen(cancel) {
 function modeChanged() {
   const n = +$("#mode").value;
   for (let i = 1; i <= 5; i++) $("#n" + i).parentElement.hidden = i > n;
-  $("#draftrow").style.display = n > 1 ? "" : "none";
   $("#setupbox").innerHTML = setupHTML();
 }
 function start() {
   const names = [1, 2, 3, 4, 5].slice(0, +$("#mode").value).map(i => $("#n" + i).value);
   seen = null; veil = false; clearTimeout(veilTimer); tab = "hand";
-  api("new", {names, colors: pcColors.slice(0, names.length), prelude: $("#prelude").checked, draft: names.length > 1 && $("#draft").checked, banned: [...banned], ...setupBody()});
+  api("new", {names, colors: pcColors.slice(0, names.length), prelude: $("#prelude").checked, draft: names.length + aiCount() > 1 && $("#draft").checked, banned: [...banned], ...setupBody()});
 }
 $("#zoom").onclick = () => zoom();
 if (!window.MOBILE) api("state");

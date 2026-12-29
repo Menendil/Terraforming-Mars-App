@@ -52,6 +52,12 @@ Seules les cartes projet sont reprises, sauf pour Prélude 2 qui ajoute aussi se
 15 utilisables seuls, 10 avec la mécanique de Vénus, de Colonies ou de Turmoil (Recession est retirée contre MarsBot). Absent : Self-replicating Robots.
 Turmoil ajoute les partis, les délégués et les événements mondiaux (règle de base : une politique et un bonus par parti).
 
+## Joueurs IA
+
+Dans le salon, « Joueurs IA » ajoute de 1 à 4 adversaires qui jouent comme des joueurs, avec toutes les extensions, en
+facile, normal ou difficile (`game/ai.py`). À chaque coup, l'IA essaie ses actions dans une copie de la partie où tout ce
+qu'elle ne peut pas voir est remélangé. Ses coups sont enregistrés dans la sauvegarde. Tests : `python game/test_ai.py 12`.
+
 ## MarsBot (extension Automa)
 
 Seul dans le salon, choisissez MarsBot comme adversaire, en facile, normal, difficile ou brutal. Il suit le livret officiel

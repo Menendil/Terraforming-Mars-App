@@ -10,9 +10,11 @@ import time
 from pathlib import Path
 
 import engine
-from view import PALETTE, answer, automa_level, catalog, check_colors, new_game, player_colors, replay, state
+from view import (PALETTE, add_ais, ai_table, ai_turn, answer, automa_level, catalog, check_colors, new_game,
+                  player_colors, replay, state)
 
 LOCAL = "local"
+AI = "ia"  # identifiant de place des joueurs IA
 MAX_PLAYERS = 5
 
 
@@ -23,6 +25,7 @@ class Host:
         self.members = {}  # seat : la place affichée en ce moment sur ce téléphone
         self.seats = []    # pendant la partie : {id, name, moves}
         self.game, self.meta, self.history = None, {}, []
+        self.table = None  # les joueurs IA
         self.out = []
 
     # ---------------------------------------------------------------- envoi
@@ -71,12 +74,13 @@ class Host:
         if seat is None:
             return
         online = {m["id"] for m in self.members.values()}
-        offline = [s["name"] for s in self.seats if s["id"] not in online]
+        offline = [s["name"] for s in self.seats if s["id"] not in online and s["id"] != AI]
         pending = [d.player.name for d in self.game.queue if isinstance(d, engine.Decision)]
         data = state(self.game, seat)
         data.update(move=self.seats[seat]["moves"], host=conn == LOCAL, offline=offline,
                     waiting=list(dict.fromkeys(pending)), mine=self.seats_of(conn),
-                    colors=player_colors(self.meta))
+                    colors=player_colors(self.meta), tick=len(self.history),
+                    ai=[i for i, s in enumerate(self.seats) if s["id"] == AI], thinking=ai_turn(self.game, self.table))
         self.send(conn, "state", data=data)
 
     # ---------------------------------------------------------------- réception
@@ -112,9 +116,9 @@ class Host:
             if m["id"] == uid and other != conn:
                 del self.members[other]
         if self.game:
-            seat = next((s for s in self.seats if s["id"] == uid), None)
+            seat = next((s for s in self.seats if s["id"] == uid and uid != AI), None)
             if seat is None:  # autre téléphone : reprendre une place libre du même nom
-                online = {m["id"] for m in self.members.values()}
+                online = {m["id"] for m in self.members.values()} | {AI}
                 seat = next((s for s in self.seats if s["id"] not in online
                              and s["name"].lower() == name.lower()), None)
                 if seat is None:
@@ -158,7 +162,7 @@ class Host:
                 member["colors"][i] = next(k for k in range(PALETTE) if k not in self.all_colors())
 
     def request(self, conn, path, body):
-        if path in ("new", "load", "save", "saves", "quit", "catalog") and conn != LOCAL:
+        if path in ("new", "load", "save", "saves", "quit", "catalog", "tick") and conn != LOCAL:
             raise ValueError("Réservé au téléphone hôte")
         if path == "catalog":
             self.send(conn, "catalog", **catalog())
@@ -183,23 +187,28 @@ class Host:
         elif path == "new":
             names = self.all_names()
             seats = [(m["id"], n, c) for m in self.members.values() for n, c in zip(m["names"], m["colors"])]
+            rows = [(n, c) for _, n, c in seats]
+            levels = add_ais(body, rows)
+            seats = [(i, n, c, None) for i, n, c in seats]
+            seats += [(AI, n, c, level) for (n, c), level in zip(rows[len(seats):], levels)]
             random.shuffle(seats)  # l'ordre du tour est tiré au sort : l'hôte n'est pas toujours premier
-            self.meta = {"seed": random.randrange(2 ** 31), "names": [n for _, n, _ in seats], "parallel": True,
-                         "colors": [c for _, _, c in seats], "rules": 6, "ext": body.get("ext") or {},
-                         "automa": automa_level(body, names), "scores": bool(body.get("scores", True)),
+            self.meta = {"seed": random.randrange(2 ** 31), "names": [n for _, n, _, _ in seats], "parallel": True,
+                         "ais": [x for *_, x in seats], "colors": [c for _, _, c, _ in seats], "rules": 6, "ext": body.get("ext") or {},
+                         "automa": None if levels else automa_level(body, names), "scores": bool(body.get("scores", True)),
                          "prelude": bool(body.get("prelude", True)),
-                         "draft": bool(body.get("draft")) and len(names) > 1,
+                         "draft": bool(body.get("draft")) and len(seats) > 1,
                          "banned": [str(n) for n in body.get("banned", [])],
                          "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
             self.game, self.history = new_game(self.meta), []
-            self.seats = [{"id": i, "name": n, "moves": 0} for i, n, _ in seats]
+            self.seats = [{"id": i, "name": n, "moves": 0} for i, n, _, _ in seats]
+            self.table = ai_table(self.meta)
             self.broadcast()
         elif path == "saves":
             self.send(conn, "saves", saves=self.save_list())
         elif path == "load":
             self.load(body["name"])
         elif path == "quit":
-            self.game, self.seats = None, []
+            self.game, self.seats, self.table = None, [], None
             for c in self.members:
                 self.send(c, "quit")
             self.lobby()
@@ -212,10 +221,17 @@ class Host:
                 raise ValueError("Ce joueur n'est pas sur ce téléphone")
             self.members[conn]["seat"] = body["seat"]
             self.show(conn, body["seat"])
+        elif path == "tick":  # l'écran de l'hôte a montré le dernier coup : l'IA suivante peut jouer
+            seat = ai_turn(self.game, self.table)
+            if seat is not None and body.get("n") == len(self.history):
+                self.history.append(self.table.move(self.game, self.history, seat))
+                self.broadcast()
         elif path in ("answer", "act"):
             seat = body.get("seat")
             if seat not in self.seats_of(conn) or body.get("move") != self.seats[seat]["moves"]:
                 return self.broadcast()  # double appui ou écran en retard : on rafraîchit
+            if self.table:
+                self.table.mark(self.game, self.history)
             if path == "answer":
                 self.history += answer(self.game, body["picks"], body.get("then"), seat)
             else:
@@ -253,7 +269,8 @@ class Host:
 
     def load(self, name):
         data = json.loads(self.save_path(name).read_text(encoding="utf-8"))
-        names = data["meta"]["names"]
+        ais = data["meta"].get("ais") or [None] * len(data["meta"]["names"])
+        names = [n for n, level in zip(data["meta"]["names"], ais) if not level]
         free = [(m["id"], n) for m in self.members.values() for n in m["names"]]
         if len(names) != len(free):
             raise ValueError(f"Il faut {len(names)} joueurs dans le salon : {', '.join(names)}")
@@ -266,7 +283,10 @@ class Host:
             seats.append(m)
         seats = [m or free.pop(0) for m in seats]
         self.game, self.meta, self.history = game, data["meta"], data["history"]
-        self.seats = [{"id": m[0], "name": n, "moves": 0} for m, n in zip(seats, names)]
+        humans = iter(seats)
+        self.seats = [{"id": AI if level else next(humans)[0], "name": n, "moves": 0}
+                      for n, level in zip(self.meta["names"], ais)]
+        self.table = ai_table(self.meta)
         self.broadcast()
 
 

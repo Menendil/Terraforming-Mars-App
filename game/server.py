@@ -13,13 +13,15 @@ from pathlib import Path
 
 import bluetooth
 from link import Link
-from view import answer, automa_level, catalog, check_colors, new_game, player_colors, replay, state
+from view import (add_ais, ai_table, ai_turn, answer, automa_level, catalog, check_colors, new_game, player_colors,
+                  replay, state)
 
 WEB = Path(__file__).parent / "web"
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 LOCK = threading.Lock()
 GAME = None
 META, HISTORY = {}, []
+TABLE, SEAT = None, None  # joueurs IA ; dernier humain montré à l'écran
 SAVES = Path.home() / "mars_saves"  # hors du dossier du jeu : survit aux mises à jour
 PAGES = {"": "index.html", "bluetooth": "pc.html"}
 FILES = {"index.html", "pc.html", "app.js", "mobile.js", "pc.js", "qrcode.js", "style.css", "pc.css"}
@@ -58,7 +60,15 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def screen():
-        return dict(state(GAME), colors=player_colors(META))
+        global SEAT
+        ais = [i for i, level in enumerate(META.get("ais") or []) if level]
+        turn = GAME.pending().player.index if GAME.pending() else GAME.active
+        if turn not in ais:
+            SEAT = turn
+        elif SEAT is None or SEAT in ais or SEAT >= len(GAME.players):  # une IA joue : l'écran reste à un humain
+            SEAT = next(i for i in range(len(GAME.players)) if i not in ais)
+        return dict(state(GAME, SEAT if turn in ais else None), colors=player_colors(META), ai=ais, host=True,
+                    tick=len(HISTORY), thinking=ai_turn(GAME, TABLE))
 
     def do_GET(self):
         if self.path == "/api/catalog":
@@ -97,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
             LINK.detach(page)  # page fermée ou rechargée
 
     def do_POST(self):
-        global GAME, META, HISTORY
+        global GAME, META, HISTORY, TABLE, SEAT
         # refuse les requêtes venant d'un autre site ouvert dans le navigateur
         if self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "format refusé"}, code=400)
@@ -113,24 +123,34 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if self.path == "/api/new":
                     names = [str(n)[:20] or f"Joueur {i + 1}" for i, n in enumerate(body["names"])][:5]
-                    colors = check_colors(body.get("colors"), len(names))
-                    seats = random.sample(list(zip(names, colors)), len(names))  # ordre du tour tiré au sort
-                    META = {"seed": random.randrange(2 ** 31), "names": [n for n, _ in seats], "rules": 6,
+                    rows = list(zip(names, check_colors(body.get("colors"), len(names))))
+                    levels = [None] * len(names) + add_ais(body, rows)
+                    seats = [(n, c, x) for (n, c), x in zip(rows, levels)]
+                    random.shuffle(seats)  # ordre du tour tiré au sort
+                    META = {"seed": random.randrange(2 ** 31), "names": [n for n, _, _ in seats], "ais": [x for *_, x in seats],
+                            "rules": 6,
                             "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
-                            "colors": [c for _, c in seats], "ext": body.get("ext") or {},
-                            "automa": automa_level(body, names), "scores": bool(body.get("scores", True)),
+                            "colors": [c for _, c, _ in seats], "ext": body.get("ext") or {},
+                            "automa": None if any(levels) else automa_level(body, names), "scores": bool(body.get("scores", True)),
                             "banned": [str(n) for n in body.get("banned", [])],
                             "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
-                    GAME, HISTORY = new_game(META), []
+                    GAME, HISTORY, TABLE, SEAT = new_game(META), [], ai_table(META), None
                 elif self.path == "/api/load":
                     data = json.loads(save_path(body["name"]).read_text(encoding="utf-8"))
                     GAME = replay(data)
                     META, HISTORY = data["meta"], data["history"]
+                    TABLE, SEAT = ai_table(META), None
                 elif GAME is None:
                     raise ValueError("Aucune partie en cours")
+                elif self.path == "/api/tick":  # l'écran a montré le dernier coup : l'IA suivante peut jouer
+                    seat = ai_turn(GAME, TABLE)
+                    if seat is not None and body.get("n") == len(HISTORY):
+                        HISTORY.append(TABLE.move(GAME, HISTORY, seat))
                 elif self.path == "/api/answer":
+                    TABLE and TABLE.mark(GAME, HISTORY)
                     HISTORY += answer(GAME, body["picks"], body.get("then"))
                 elif self.path == "/api/act":
+                    TABLE and TABLE.mark(GAME, HISTORY)
                     GAME.act(body["action"])
                     HISTORY.append(["act", body["action"]])
                 elif self.path == "/api/save":

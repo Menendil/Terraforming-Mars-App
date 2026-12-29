@@ -9,6 +9,7 @@ interface n'ont besoin que de ces deux méthodes.
 import json
 import random
 from collections import deque
+from copy import deepcopy
 from pathlib import Path
 
 DATA = Path(__file__).parent / "data"
@@ -112,6 +113,12 @@ class Production(dict):
             p.boosted = True
             p.res["megacredits"] += 2
 
+    def __deepcopy__(self, memo):  # copie d'une partie (ai.py), sans déclencher d'effet
+        new = memo[id(self)] = Production.__new__(Production)
+        dict.update(new, self)
+        new.player = deepcopy(self.player, memo)
+        return new
+
     def update(self, *args, **kw):
         for k, v in dict(*args, **kw).items():
             self[k] = v
@@ -191,6 +198,7 @@ class Game:
             key = f"{s['row']},{s['col']}"
             self.cells[key] = dict(s, id=key, x=2 * s["col"] + width - self.board["rows"][s["row"]],
                                    tile=None, owner=None, claimed=None)
+        self.beside = None  # cases voisines de chaque case, calculées une fois
         self.colonies = []  # villes hors de Mars : {name, owner}
         objectives = load("objectifs")
         self.milestones, self.awards = (self.pick_goals(objectives, kind, goals, chance)
@@ -599,10 +607,12 @@ class Game:
 
     # ----------------------------------------------------------------- plateau
     def neighbours(self, cell):
-        for dr, dx in ((0, -2), (0, 2), (-1, -1), (-1, 1), (1, -1), (1, 1)):
-            for other in self.cells.values():
-                if other["row"] == cell["row"] + dr and other["x"] == cell["x"] + dx:
-                    yield other
+        if self.beside is None:
+            at = {(c["row"], c["x"]): k for k, c in self.cells.items()}
+            steps = ((0, -2), (0, 2), (-1, -1), (-1, 1), (1, -1), (1, 1))
+            self.beside = {k: [at[c["row"] + dr, c["x"] + dx] for dr, dx in steps if (c["row"] + dr, c["x"] + dx) in at]
+                           for k, c in self.cells.items()}
+        return iter([self.cells[k] for k in self.beside[cell["id"]]])
 
     def spaces_for(self, p, where):
         """where : ocean, land, city, greenery, isolated, volcanic, ocean_greenery."""
