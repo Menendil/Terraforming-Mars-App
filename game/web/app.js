@@ -633,8 +633,9 @@ function extensionsHTML(option) {
   const ext = extNow(), bot = withBot(), has = k => ["rules", "both"].includes(ext[k]);
   const rows = ["venus", "colonies"].map(k => {
     const n = extData[k], v = ext[k] || "off";
-    const playable = n.cards - (has(k === "venus" ? "colonies" : "venus") ? 0 : n.floaters);
-    return `<label class="pickrow">${ICON[k === "venus" ? "venus" : "colony"]}<span>${EXT[k]}</span><select onchange="setExt('${k}', this.value)">${option("off", "Sans", v)}${option("cards", `Cartes compatibles (${playable})`, v)}${bot ? "" : option("rules", `Mécanique et ses cartes (${n.rules})`, v) + option("both", `Les deux (${n.cards + n.rules})`, v)}</select></label>`;
+    const total = n.cards - (has("venus") ? 0 : n.venusOnly);   // certaines cartes de Colonies demandent Vénus
+    const playable = total - (has(k === "venus" ? "colonies" : "venus") ? 0 : n.floaters);
+    return `<label class="pickrow">${ICON[k === "venus" ? "venus" : "colony"]}<span>${EXT[k]}</span><select onchange="setExt('${k}', this.value)">${option("off", "Sans", v)}${option("cards", `Cartes compatibles (${playable})`, v)}${bot ? "" : option("rules", `Mécanique et ses cartes (${n.rules})`, v) + option("both", `Les deux (${total + n.rules})`, v)}</select></label>`;
   });
   if (!bot) rows.push(`<label class="pickrow">${ICON.delegate}<span>${EXT.turmoil}</span><select onchange="setExt('turmoil', this.value)">${option("off", "Sans", setup.ext.turmoil || "off")}${option("rules", `Mécanique et ses cartes (${extData.turmoil.rules})`, setup.ext.turmoil)}</select></label>`);
   const p2 = Object.entries(extData.prelude2.needs).filter(([k]) => k.split("+").every(has)).reduce((n, [, x]) => n + x, 0);

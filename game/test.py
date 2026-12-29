@@ -111,6 +111,12 @@ def extension_rules():
     from engine import extension_cards
     names = {m: {c["name"] for c in extension_cards({"venus": m})} for m in ("cards", "rules", "both")}
     assert names["both"] >= names["cards"] | names["rules"] and not names["cards"] & names["rules"]
+    floating = {"Nitrogen from Titan", "Jovian Lanterns", "Jupiter Floating Station", "Titan Shuttles"}
+    for venus in ("off", "cards", "rules", "both"):
+        for colonies in ("cards", "both"):
+            for rules in (4, 5):
+                got = {c["name"] for c in extension_cards({"venus": venus, "colonies": colonies}, rules)}
+                assert floating & got == (floating if rules == 4 or venus in ("rules", "both") else set())
     tags = {t for c in extension_cards({"venus": "cards", "colonies": "cards"}) for t in c["tags"]}
     assert "venus" not in tags
     rng = random.Random(1)

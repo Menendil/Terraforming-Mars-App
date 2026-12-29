@@ -58,7 +58,7 @@ def load(name):
         return json.load(f)
 
 
-def extension_cards(ext, rules=4, prelude=True, solo=False):
+def extension_cards(ext, rules=5, prelude=True, solo=False):
     """Cartes projet des extensions choisies. ext : {extension: "cards" | "rules" | "both"}.
     cards : cartes jouables sans la mécanique de l'extension ; rules : la mécanique et les cartes qui s'en servent."""
     active = {m for m in MECHANICS if ext.get(m) in ("rules", "both")}
@@ -74,7 +74,9 @@ def extension_cards(ext, rules=4, prelude=True, solo=False):
         useful = any(c.get("resourceType") == "Floater" for c in out)
         return [c for c in out if useful or not c.get("needsFloaters")]
     # Cartes injouables avec ces réglages. Les flotteurs ne sont assez nombreux qu'avec Vénus ou Colonies.
-    return [c for c in out if not (c.get("needsFloaters") and not active & {"venus", "colonies"}
+    # needsVenus : cartes à flotteurs de Colonies, réservées aux parties avec la mécanique de Vénus.
+    return [c for c in out if not (c.get("needsVenus") and rules > 4 and "venus" not in active
+                                   or c.get("needsFloaters") and not active & {"venus", "colonies"}
                                    or c.get("needsPrelude") and not prelude
                                    or c.get("needsRivals") and solo)]
 
@@ -162,9 +164,9 @@ class Player:
 
 class Game:
     def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=(),
-                 map="Tharsis", goals="map", ext=None, rules=4, automa=None):
+                 map="Tharsis", goals="map", ext=None, rules=5, automa=None):
         """automa : niveau de MarsBot pour une partie à un joueur contre lui, ou None.
-        rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8 ; 3 : avant la 1.9)."""
+        rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8 ; 3 : avant la 1.9 ; 4 : avant la 1.11)."""
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
         self.parallel = parallel  # un écran par joueur : les choix indépendants se font en même temps

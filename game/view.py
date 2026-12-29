@@ -172,9 +172,10 @@ def catalog():
     sizes = {}
     for c in load("extensions"):
         needs = c.get("needs", [])
-        size = sizes.setdefault(c["set"], {"cards": 0, "rules": 0, "floaters": 0, "needs": {}})
+        size = sizes.setdefault(c["set"], {"cards": 0, "rules": 0, "floaters": 0, "venusOnly": 0, "needs": {}})
         size["rules" if c["set"] in MECHANICS and needs else "cards"] += 1
         size["floaters"] += bool(c.get("needsFloaters"))  # seulement avec la mécanique de Vénus ou de Colonies
+        size["venusOnly"] += bool(c.get("needsVenus"))
         if c["set"] not in MECHANICS:
             key = "+".join(needs)
             size["needs"][key] = size["needs"].get(key, 0) + 1
