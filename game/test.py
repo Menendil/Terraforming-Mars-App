@@ -114,9 +114,16 @@ def extension_rules():
     floating = {"Nitrogen from Titan", "Jovian Lanterns", "Jupiter Floating Station", "Titan Shuttles"}
     for venus in ("off", "cards", "rules", "both"):
         for colonies in ("cards", "both"):
-            for rules in (4, 5):
+            for rules in (4, 5, 6):
                 got = {c["name"] for c in extension_cards({"venus": venus, "colonies": colonies}, rules)}
                 assert floating & got == (floating if rules == 4 or venus in ("rules", "both") else set())
+    # sans la mécanique de Vénus : aucune carte à flotteurs, ni la tuile Titan
+    for ext in ({"colonies": "both", "promo": "cards", "venus": "cards", "turmoil": "rules", "prelude2": "cards"},
+                {"colonies": "cards", "promo": "cards"}, {"colonies": "rules"}):
+        got = extension_cards(ext)
+        assert not [c["name"] for c in got if "lotteur" in texts.card_text(c) + texts.requirement_text(c)
+                    or c.get("resourceType") == "Floater"]
+        assert all(t["name"] != "Titan" for seed in range(30) for t in Game(["A", "B"], seed=seed, ext=ext).colony_tiles)
     tags = {t for c in extension_cards({"venus": "cards", "colonies": "cards"}) for t in c["tags"]}
     assert "venus" not in tags
     rng = random.Random(1)

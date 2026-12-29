@@ -633,13 +633,13 @@ function extensionsHTML(option) {
   const ext = extNow(), bot = withBot(), has = k => ["rules", "both"].includes(ext[k]);
   const rows = ["venus", "colonies"].map(k => {
     const n = extData[k], v = ext[k] || "off";
-    const total = n.cards - (has("venus") ? 0 : n.venusOnly);   // certaines cartes de Colonies demandent Vénus
-    const playable = total - (has(k === "venus" ? "colonies" : "venus") ? 0 : n.floaters);
-    return `<label class="pickrow">${ICON[k === "venus" ? "venus" : "colony"]}<span>${EXT[k]}</span><select onchange="setExt('${k}', this.value)">${option("off", "Sans", v)}${option("cards", `Cartes compatibles (${playable})`, v)}${bot ? "" : option("rules", `Mécanique et ses cartes (${n.rules})`, v) + option("both", `Les deux (${total + n.rules})`, v)}</select></label>`;
+    const venus = mode => k === "venus" ? mode !== "cards" : has("venus");   // les cartes à flotteurs demandent sa mécanique
+    const cards = mode => n.cards - (venus(mode) ? 0 : n.venusCards), rules = n.rules - (venus("rules") ? 0 : n.venusRules);
+    return `<label class="pickrow">${ICON[k === "venus" ? "venus" : "colony"]}<span>${EXT[k]}</span><select onchange="setExt('${k}', this.value)">${option("off", "Sans", v)}${option("cards", `Cartes compatibles (${cards("cards")})`, v)}${bot ? "" : option("rules", `Mécanique et ses cartes (${rules})`, v) + option("both", `Les deux (${cards("both") + rules})`, v)}</select></label>`;
   });
   if (!bot) rows.push(`<label class="pickrow">${ICON.delegate}<span>${EXT.turmoil}</span><select onchange="setExt('turmoil', this.value)">${option("off", "Sans", setup.ext.turmoil || "off")}${option("rules", `Mécanique et ses cartes (${extData.turmoil.rules})`, setup.ext.turmoil)}</select></label>`);
   const p2 = Object.entries(extData.prelude2.needs).filter(([k]) => k.split("+").every(has)).reduce((n, [, x]) => n + x, 0);
-  rows.push(`<label class="pickrow">${ICON.card}<span>${EXT.promo}</span><select onchange="setExt('promo', this.value)">${option("off", "Sans", setup.ext.promo || "off")}${option("cards", `Avec (${extData.promo.cards})`, setup.ext.promo)}</select></label>`,
+  rows.push(`<label class="pickrow">${ICON.card}<span>${EXT.promo}</span><select onchange="setExt('promo', this.value)">${option("off", "Sans", setup.ext.promo || "off")}${option("cards", `Avec (${extData.promo.cards - (has("venus") ? 0 : extData.promo.venusCards)})`, setup.ext.promo)}</select></label>`,
     `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", "Avec", setup.ext.prelude2)}</select></label>`);
   const more = extData.prelude2.starters, preludes = ["venus", "colonies", "turmoil"].reduce((n, k) => n + (has(k) ? more["preludes+" + k] : 0), more.preludes) - (bot ? 1 : 0);
   if (setup.ext.prelude2 === "cards") rows.push(`<small class="hint">Prélude 2 ajoute ${more.corporations} corporations, ${preludes} préludes (si la partie en utilise) et ${p2} carte(s) projet${p2 || bot ? "" : ". La mécanique de Vénus, de Colonies ou de Turmoil en ajoute d'autres"}.</small>`);
