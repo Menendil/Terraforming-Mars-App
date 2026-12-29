@@ -182,15 +182,16 @@ class Host:
             self.lobby()
         elif path == "new":
             names = self.all_names()
-            self.meta = {"seed": random.randrange(2 ** 31), "names": names, "parallel": True,
-                         "colors": self.all_colors(), "ext": body.get("ext") or {},
+            seats = [(m["id"], n, c) for m in self.members.values() for n, c in zip(m["names"], m["colors"])]
+            random.shuffle(seats)  # l'ordre du tour est tiré au sort : l'hôte n'est pas toujours premier
+            self.meta = {"seed": random.randrange(2 ** 31), "names": [n for _, n, _ in seats], "parallel": True,
+                         "colors": [c for _, _, c in seats], "rules": 2, "ext": body.get("ext") or {},
                          "prelude": bool(body.get("prelude", True)),
                          "draft": bool(body.get("draft")) and len(names) > 1,
                          "banned": [str(n) for n in body.get("banned", [])],
                          "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
             self.game, self.history = new_game(self.meta), []
-            self.seats = [{"id": m["id"], "name": n, "moves": 0}
-                          for m in self.members.values() for n in m["names"]]
+            self.seats = [{"id": i, "name": n, "moves": 0} for i, n, _ in seats]
             self.broadcast()
         elif path == "saves":
             self.send(conn, "saves", saves=self.save_list())

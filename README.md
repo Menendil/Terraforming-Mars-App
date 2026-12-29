@@ -48,7 +48,8 @@ le navigateur, sans internet. De 1 à 5 joueurs sur le même PC, ou
 
 Dans le salon, l'hôte choisit pour Vénus et Colonies : les cartes compatibles (sans badge ni règle de l'extension),
 la mécanique avec les cartes qui s'en servent, ou les deux. Les cartes promo et Prélude 2 s'ajoutent à part.
-Seules les cartes projet sont reprises : ni corporations ni préludes. Absents : Turmoil et Self-replicating Robots.
+Seules les cartes projet sont reprises : ni corporations ni préludes. Absent : Self-replicating Robots.
+Turmoil ajoute les partis, les délégués et les événements mondiaux (règle de base : une politique et un bonus par parti).
 
 ## Contenu
 

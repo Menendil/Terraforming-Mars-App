@@ -113,9 +113,11 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if self.path == "/api/new":
                     names = [str(n)[:20] or f"Joueur {i + 1}" for i, n in enumerate(body["names"])][:5]
-                    META = {"seed": random.randrange(2 ** 31), "names": names,
+                    colors = check_colors(body.get("colors"), len(names))
+                    seats = random.sample(list(zip(names, colors)), len(names))  # ordre du tour tiré au sort
+                    META = {"seed": random.randrange(2 ** 31), "names": [n for n, _ in seats], "rules": 2,
                             "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
-                            "colors": check_colors(body.get("colors"), len(names)), "ext": body.get("ext") or {},
+                            "colors": [c for _, c in seats], "ext": body.get("ext") or {},
                             "banned": [str(n) for n in body.get("banned", [])],
                             "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
                     GAME, HISTORY = new_game(META), []

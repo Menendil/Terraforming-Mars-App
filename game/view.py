@@ -19,7 +19,8 @@ def check_colors(colors, count):
 def new_game(meta):
     return Game(meta["names"], seed=meta["seed"], prelude=meta["prelude"], draft=meta["draft"],
                 parallel=meta.get("parallel", False), banned=meta.get("banned", ()),
-                map=meta.get("map", "Tharsis"), goals=meta.get("goals", "map"), ext=meta.get("ext"))
+                map=meta.get("map", "Tharsis"), goals=meta.get("goals", "map"), ext=meta.get("ext"),
+                rules=meta.get("rules", 1))
 
 
 def replay(data):
@@ -66,6 +67,13 @@ def card_view(g, card, p=None, once=True):
         out["points"] = g.card_points(p, card)
         out["victoryPoints"] = card.get("victoryPoints")
     return out
+
+
+def turn_order(g, turn):
+    """Les joueurs qui joueront après celui-ci, dans l'ordre ; ceux qui ont passé n'y sont plus."""
+    n = len(g.players)
+    order = [(turn + i) % n for i in range(1, n)]
+    return [i for i in order if not g.players[i].passed] if g.stage == "actions" else order
 
 
 def state(g, seat=None):
@@ -121,6 +129,8 @@ def state(g, seat=None):
         "colonyTiles": [dict(t, trade=COLONIES[t["name"]]["trade"], owner=COLONIES[t["name"]]["owner"],
                              buildText=COLONIES[t["name"]]["buildText"], resource=COLONIES[t["name"]].get("resource"))
                         for t in g.colony_tiles],
+        "turmoil": g.turmoil.view() if g.turmoil else None,
+        "order": turn_order(g, turn.index), "first": g.first, "deck": len(g.deck), "discard": len(g.discard),
         "tradeCosts": g.trade_costs(viewer) if g.with_colonies else {},
         "active": g.active, "viewer": viewer.index, "turn": turn.index, "over": g.over, "stage": g.stage,
         "won": g.over and g.solo and g.terraformed(),
@@ -142,8 +152,9 @@ def catalog():
     sizes = {}
     for c in load("extensions"):
         needs = c.get("needs", [])
-        size = sizes.setdefault(c["set"], {"cards": 0, "rules": 0, "needs": {}})
+        size = sizes.setdefault(c["set"], {"cards": 0, "rules": 0, "floaters": 0, "needs": {}})
         size["rules" if c["set"] in MECHANICS and needs else "cards"] += 1
+        size["floaters"] += bool(c.get("needsFloaters"))  # seulement avec la mécanique de Vénus ou de Colonies
         if c["set"] not in MECHANICS:
             key = "+".join(needs)
             size["needs"][key] = size["needs"].get(key, 0) + 1

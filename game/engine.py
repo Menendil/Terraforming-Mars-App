@@ -20,7 +20,7 @@ STANDARDS = {"sell": ("Vendre des brevets", 0), "power": ("Centrale électrique"
              "asteroid": ("Astéroïde", 14), "aquifer": ("Aquifère", 18),
              "greenery": ("Forêt", 23), "city": ("Ville", 25),
              "venus": ("Extraction atmosphérique (Vénus)", 15), "colony": ("Colonie", 17)}
-MECHANICS = ("venus", "colonies")  # extensions qui ajoutent des règles ; les autres n'ajoutent que des cartes
+MECHANICS = ("venus", "colonies", "turmoil")  # extensions qui ajoutent des règles ; les autres n'ajoutent que des cartes
 AWARD_COSTS = (8, 14, 20)
 
 
@@ -58,7 +58,7 @@ def load(name):
         return json.load(f)
 
 
-def extension_cards(ext):
+def extension_cards(ext, rules=2, prelude=True, solo=False):
     """Cartes projet des extensions choisies. ext : {extension: "cards" | "rules" | "both"}.
     cards : cartes jouables sans la mécanique de l'extension ; rules : la mécanique et les cartes qui s'en servent."""
     active = {m for m in MECHANICS if ext.get(m) in ("rules", "both")}
@@ -70,9 +70,13 @@ def extension_cards(ext):
         if c["set"] in MECHANICS and mode != "both" and (mode == "rules") != bool(needs):
             continue
         out.append(c)
-    if not any(c.get("resourceType") == "Floater" for c in out):  # sans carte à flotteurs, elles ne servent à rien
-        out = [c for c in out if not c.get("needsFloaters")]
-    return out
+    if rules == 1:  # parties commencées avant la 1.6 : même pioche
+        useful = any(c.get("resourceType") == "Floater" for c in out)
+        return [c for c in out if useful or not c.get("needsFloaters")]
+    # Cartes injouables avec ces réglages. Les flotteurs ne sont assez nombreux qu'avec Vénus ou Colonies.
+    return [c for c in out if not (c.get("needsFloaters") and not active & {"venus", "colonies"}
+                                   or c.get("needsPrelude") and not prelude
+                                   or c.get("needsRivals") and solo)]
 
 
 class Decision:
@@ -125,7 +129,8 @@ class Player:
 
 class Game:
     def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=(),
-                 map="Tharsis", goals="map", ext=None):
+                 map="Tharsis", goals="map", ext=None, rules=2):
+        """rules : version des règles, pour rejouer les anciennes sauvegardes (1 = avant la 1.6)."""
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
         self.parallel = parallel  # un écran par joueur : les choix indépendants se font en même temps
@@ -156,7 +161,8 @@ class Game:
         ext = ext or {}
         if any(v not in ("off", "cards", "rules", "both") for v in ext.values()):
             raise ValueError("Réglage d'extension inconnu")
-        self.with_venus, self.with_colonies = (ext.get(m) in ("rules", "both") for m in MECHANICS)
+        self.rules = rules
+        self.with_venus, self.with_colonies, with_turmoil = (ext.get(m) in ("rules", "both") for m in MECHANICS)
         self.government = False      # phase du gouvernement mondial : ni NT ni bonus
         self.vermin = False          # Vermin a atteint 10 animaux
         self.plants_removed = False  # un joueur a retiré les plantes d'un autre cette génération
@@ -167,6 +173,9 @@ class Game:
         if self.with_colonies:
             count = len(self.players) + (3 if len(self.players) <= 2 else 2)
             names = sorted(COLONIES)
+            if rules > 1:  # une tuile qu'aucune carte ne peut activer ne sert à rien
+                kinds = {c.get("resourceType") for c in load("cartes") + extension_cards(ext, rules, prelude, self.solo)}
+                names = [n for n in names if COLONIES[n].get("resource", None) in kinds | {None}]
             for name in sorted(chance.sample(names, count)):
                 self.colony_tiles.append({"name": name, "active": "resource" not in COLONIES[name], "track": 1,
                                           "owners": [], "visitor": None})
@@ -174,7 +183,7 @@ class Game:
         cards = [c for c in load("cartes") if c["name"] not in banned]
         if not prelude:
             cards = [c for c in cards if c["set"] != "prelude"]
-        extra = [c for c in extension_cards(ext) if c["name"] not in banned]
+        extra = [c for c in extension_cards(ext, rules, prelude, self.solo) if c["name"] not in banned]
         replaced = {c.get("replaces") for c in extra}
         cards = [c for c in cards if c["name"] not in replaced] + extra
         self.deck = self.rng.sample(cards, len(cards))
@@ -199,7 +208,9 @@ class Game:
         self.stats = []        # relevés pour les courbes de fin de partie : un au départ, puis un par génération
         self.log = []          # journal : une entrée par action, avec ce qu'elle a changé
         self.queue = deque()   # fonctions ou Decision à traiter, dans l'ordre
+        self._due = 0          # M€ que coûte la carte en cours d'examen (politique des Rouges)
         self._front = None     # tâches ajoutées par la tâche en cours
+        self.turmoil = turmoil().Turmoil(self, chance) if with_turmoil else None
         self._seen = self.snapshot()
         self.setup()
 
@@ -367,7 +378,9 @@ class Game:
             def keep(sel, pile=pile, p=p):
                 pile.remove(sel[0]["card"])
                 picked[p.index].append(sel[0]["card"])
-            self.ask(p, f"{p.name} : draft, gardez 1 carte (le reste passe au voisin)",
+            way = "à gauche" if step == 1 else "à droite"
+            to = self.players[(p.index + step) % len(self.players)].name
+            self.ask(p, f"{p.name} : draft, gardez 1 carte (le reste passe {way}, à {to})",
                      [{"card": c} for c in pile], keep, kind="cards",
                      refs=refs[p.index] + picked[p.index], parallel=self.parallel)
         self.later(self.draft_cards, piles[-step:] + piles[:-step], refs, done, picked, step)
@@ -596,13 +609,18 @@ class Game:
         cell["owner"] = None if tile == "ocean" else p.index
         cell["claimed"] = None
         self.cell_bonus(p, cell, covered)
+        if self.turmoil and self.stage == "actions":
+            if self.turmoil.ruling == "Mars First":
+                p.res["steel"] += 1
+            if self.turmoil.ruling == "Greens" and tile == "greenery":
+                p.res["megacredits"] += 4
         self.on_tile(p, cell, tile)
         if tile == "ocean":
             self.raise_global(p, "oceans", 1)
         if tile == "greenery":
             self.raise_global(p, "oxygen", 1)
 
-    def cell_bonus(self, p, cell, covered=False):
+    def cell_bonus(self, p, cell, covered=False, seaside=True):
         for b in [] if covered else cell["bonus"]:
             if self.stage == "final_greenery":
                 p.res["plants"] += b == "plants"
@@ -614,7 +632,8 @@ class Game:
                     self.later(self.place_ocean, p)
             else:
                 p.res[b] += 1
-        p.res["megacredits"] += 2 * sum(n["tile"] == "ocean" for n in self.neighbours(cell))
+        if seaside:
+            p.res["megacredits"] += 2 * sum(n["tile"] == "ocean" for n in self.neighbours(cell))
 
     def on_tile(self, active, cell, tile):
         if active and cell is not None and active.has("Mining Guild") \
@@ -654,8 +673,39 @@ class Game:
         return sum(c["tile"] == "greenery" and c["owner"] == owner for c in self.cells.values())
 
     # ---------------------------------------------------------- paramètres
+    def reds(self):
+        """Rouges au pouvoir : chaque NT gagné pendant la phase d'action coûte 3 M€."""
+        return self.turmoil is not None and self.turmoil.ruling == "Reds" and self.stage == "actions"
+
+    def can_afford_tr(self, p, steps, spent=0):
+        return not self.reds() or self.money(p) - spent >= 3 * steps
+
+    def tr_steps(self, p, card, b):
+        """NT que ces effets vont rapporter, seuils compris."""
+        n = b.get("tr", 0)
+        up = dict.fromkeys(LIMITS, 0)
+        up.update(b.get("global", {}))
+        if "ocean" in b:
+            up["oceans"] += b["ocean"].get("count", 1)
+        if "greenery" in b:
+            up["oxygen"] += 1
+        named = {"Terraforming Ganymede": 1 + p.tags("jovian") + card.get("tags", []).count("jovian"), "Flooding": 1,
+                 "Atmoscoop": 2}
+        if card["name"] in named and b is card.get("behavior", b):
+            n += named[card["name"]]
+        left = {k: (LIMITS[k][1] - getattr(self, k)) // LIMITS[k][2] for k in LIMITS}
+        if min(up["oxygen"], left["oxygen"]) and self.oxygen < 8 <= self.oxygen + up["oxygen"]:
+            up["temperature"] += 1
+        if min(up["temperature"], left["temperature"]) and self.temperature < 0 <= self.temperature + 2 * up["temperature"]:
+            up["oceans"] += 1
+        if self.venus < 16 <= self.venus + 2 * up["venus"]:
+            n += 1
+        return n + sum(min(up[k], left[k]) for k in LIMITS)
+
     def raise_tr(self, p, n):
         if n > 0:
+            if self.reds():  # déjà vérifié avant l'action, sauf NT imprévu (bonus de case...) : on paie ce qu'on peut
+                self.pay(p, min(3 * n, self.money(p)))
             p.tr += n
             p.tr_raised = True
 
@@ -697,6 +747,8 @@ class Game:
     def values(self, p):
         steel = 2 + sum(c.get("behavior", {}).get("steelValue", 0) for c in p.played)
         titanium = 3 + sum(c.get("behavior", {}).get("titaniumValue", 0) for c in p.played)
+        if self.turmoil and self.turmoil.ruling == "Unity":
+            titanium += 1
         return {"steel": steel, "titanium": titanium}
 
     def cost(self, p, card, once=True):
@@ -887,6 +939,11 @@ class Game:
     def can_behavior(self, p, card, b):
         if "or" in b:
             return any(self.can_behavior(p, card, x) for x in b["or"]["behaviors"])
+        if self.reds() and not self.can_afford_tr(p, self.tr_steps(p, card, b), self._due):
+            return False
+        send = b.get("turmoil", {}).get("sendDelegates")
+        if send and self.turmoil.reserve[p.index] < (1 if send.get("manyParties") else self.count(p, send["count"])):
+            return False
         for res, v in b.get("production", {}).items():
             n = self.count(p, v)
             floor = -5 if res == "megacredits" else 0
@@ -935,6 +992,13 @@ class Game:
         for name, steps in b.get("global", {}).items():
             self.raise_global(p, name, steps)
         self.raise_tr(p, b.get("tr", 0))
+        politics = b.get("turmoil", {})
+        if politics.get("influenceBonus"):
+            bonus = self.turmoil.influence_bonus
+            bonus[p.index] = bonus.get(p.index, 0) + politics["influenceBonus"]
+        if "sendDelegates" in politics:
+            send = politics["sendDelegates"]
+            self.later(lambda: self.turmoil.send_many(p, self.count(p, send["count"]), send.get("manyParties", False)))
         if "ocean" in b:
             where = "land" if b["ocean"].get("on") == "land" else "ocean"
             for _ in range(b["ocean"].get("count", 1)):
@@ -1002,6 +1066,12 @@ class Game:
                     return False
             if "floaters" in r and self.floaters(p) < r["floaters"]:
                 return False
+            if "party" in r and not self.turmoil.supports(p, r["party"]):
+                return False
+            if "chairman" in r and self.turmoil.chairman != p.index:
+                return False
+            if "partyLeader" in r and self.turmoil.leaders(p) < r["partyLeader"]:
+                return False
             if "tr" in r and p.tr < r["tr"]:
                 return False
             if "colonies" in r:
@@ -1025,14 +1095,19 @@ class Game:
         import special
         if not self.requirement_ok(p, card):
             return False
-        if not free_cost and self.card_payment(p, card) is None:
+        pay = None if free_cost else self.card_payment(p, card)
+        if not free_cost and pay is None:
             return False
         if card["type"] == "prelude" and card.get("startingMegaCredits", 0) < 0:
             gain = card.get("behavior", {}).get("stock", {}).get("megacredits", 0)
             if self.money(p) + gain < -card["startingMegaCredits"]:
                 return False
-        if not self.can_behavior(p, card, card.get("behavior", {})):
-            return False
+        self._due = pay["megacredits"] + pay.get("heat", 0) if pay else 0
+        try:
+            if not self.can_behavior(p, card, card.get("behavior", {})):
+                return False
+        finally:
+            self._due = 0
         check = special.CAN_PLAY.get(card["name"])
         return check is None or check(self, p, card)
 
@@ -1050,6 +1125,9 @@ class Game:
         pay = self.card_payment(p, card, wanted)
         if pay is None or not self.can_play(p, card):
             raise ValueError("Carte injouable ou paiement insuffisant")
+        if self.reds() and "or" not in card.get("behavior", {}) and not self.can_afford_tr(
+                p, self.tr_steps(p, card, card.get("behavior", {})), pay["megacredits"] + pay.get("heat", 0)):
+            raise ValueError("Rouges au pouvoir : gardez 3 M€ par NT gagné, en payant avec moins de M€")
         self.note(f"{p.name} joue {card['name']}", p, "play", card["name"])
         self.spend(p, pay)
         p.hand.pop(index)
@@ -1079,6 +1157,10 @@ class Game:
         if "or" in a:
             return any(self.can_action_data(p, card, x) for x in a["or"]["behaviors"])
         spend = a.get("spend", {})
+        if self.reds() and not self.can_afford_tr(p, self.tr_steps(p, card, a), spend.get("megacredits", 0)):
+            return False
+        if "turmoil" in a and not self.turmoil.reserve[p.index]:
+            return False
         for res, n in spend.items():
             if res == "resourcesHere" and p.card_resources(card) < n:
                 return False
@@ -1165,6 +1247,10 @@ class Game:
         if key == "sell":
             return bool(p.hand)
         if self.money(p) < self.standard_cost(p, key):
+            return False
+        gains = {"asteroid": {"global": {"temperature": 1}}, "venus": {"global": {"venus": 1}}, "aquifer": {"ocean": {}},
+                 "greenery": {"greenery": {}}}.get(key, {})
+        if self.reds() and not self.can_afford_tr(p, self.tr_steps(p, {"name": ""}, gains), self.standard_cost(p, key)):
             return False
         if key == "asteroid":
             return self.temperature < 8
@@ -1292,9 +1378,11 @@ class Game:
         p = self.players[self.active]
         acts = [{"type": "play", "index": i} for i, c in enumerate(p.hand) if self.can_play(p, c)]
         acts += [{"type": "standard", "key": k} for k in STANDARDS if self.can_standard(p, k)]
-        if p.res["plants"] >= self.plant_cost(p) and self.spaces_for(p, "greenery"):
+        if p.res["plants"] >= self.plant_cost(p) and self.spaces_for(p, "greenery") \
+                and (not self.reds() or self.can_afford_tr(p, self.tr_steps(p, {"name": ""}, {"greenery": {}}))):
             acts.append({"type": "plants"})
-        if p.res["heat"] >= 8 and self.temperature < 8:
+        if p.res["heat"] >= 8 and self.temperature < 8 and (not self.reds() or self.can_afford_tr(
+                p, self.tr_steps(p, {"name": ""}, {"global": {"temperature": 1}}), 8 if p.has("Helion") else 0)):
             acts.append({"type": "heat"})
         acts += [{"type": "card", "name": c["name"]} for c in p.played
                  if ("action" in c or c["name"] in special_actions())
@@ -1302,6 +1390,7 @@ class Game:
         acts += [{"type": "milestone", "index": i} for i in range(len(self.milestones)) if self.can_claim(p, i)]
         acts += [{"type": "award", "index": i} for i in range(len(self.awards)) if self.can_fund(p, i)]
         acts += [{"type": "trade", "index": i, "pay": k} for i, k in self.trade_options(p)]
+        acts += self.turmoil.actions(p) if self.turmoil else []
         if p.actions_done and not self.solo:
             acts.append({"type": "end"})
         acts.append({"type": "pass"})
@@ -1340,6 +1429,10 @@ class Game:
                     self.use_card(p, action["name"])
                 elif kind == "milestone":
                     self.claim(p, action["index"])
+                elif kind == "delegate":
+                    self.turmoil.lobby(p, action["party"])
+                elif kind == "policy":
+                    self.turmoil.use_policy(p)
                 elif kind == "trade":
                     self.trade(p, action["index"], action["pay"])
                 elif kind == "award":
@@ -1410,7 +1503,7 @@ class Game:
             for i in range(len(self.players)):
                 self.later(self.final_greenery, self.players[(self.first + i) % len(self.players)])
             return
-        if self.with_venus or self.with_colonies:
+        if self.with_venus or self.with_colonies or self.turmoil:
             self.stage = "solar"
             self.solar_phase()
         else:
@@ -1450,6 +1543,8 @@ class Game:
                 t["track"] = min(6, t["track"] + 1)
         for q in self.players:
             q.trades = 0
+        if self.turmoil:
+            self.later(self.turmoil.phase)
 
     def end_government(self):
         self.government = False
@@ -1561,9 +1656,14 @@ class Game:
         if self.draft:
             self.later(self.draft_cards, [self.draw(4) for _ in self.players],
                        [[] for _ in self.players], buy,
-                       None, 1 if self.generation % 2 == 0 else -1)
+                       None, self.draft_way())
         else:
             buy()
+
+    def draft_way(self):
+        """1 : à gauche, vers le joueur suivant (générations impaires) ; -1 : à droite (paires)."""
+        odd = self.generation % 2 == 1
+        return 1 if odd == (self.rules > 1) else -1
 
     def research(self, p, cards=None):
         if cards is None:
@@ -1645,12 +1745,20 @@ class Game:
             elif len(values) > 2 and values.count(best) == 1 \
                     and values[p.index] == sorted(values)[-2]:
                 parts["Récompenses"] += 2
+        if self.turmoil:
+            parts["Politique"] = self.turmoil.points(p)
         parts["total"] = sum(parts.values())
         return parts
 
 
 def extensions():
     import extensions as module
+    return module
+
+
+def turmoil():
+    import special  # noqa: F401  (chargé d'abord : turmoil.py complète ses tables)
+    import turmoil as module
     return module
 
 

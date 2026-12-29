@@ -15,19 +15,31 @@ def choose_randomly(g, rng):
     return False
 
 
-EXTENSIONS = ({}, {"venus": "both", "colonies": "both", "promo": "cards", "prelude2": "cards"},
-              {"venus": "cards", "colonies": "cards"}, {"venus": "rules"}, {"colonies": "rules", "promo": "cards"})
+EXTENSIONS = ({}, {"venus": "both", "colonies": "both", "turmoil": "rules", "promo": "cards", "prelude2": "cards"},
+              {"venus": "cards", "colonies": "cards"}, {"turmoil": "rules"},
+              {"colonies": "rules", "promo": "cards", "venus": "rules"})
 ALL = EXTENSIONS[1]
 
 
 def random_game(seed, players, prelude=True, draft=False, map="Tharsis", goals="map", ext=None):
     rng = random.Random(seed)
     g = Game(players, seed=seed, prelude=prelude, draft=draft, map=map, goals=goals, ext=ext)
+    size = None
     for _ in range(20000):
         if g.over:
             return g
         if choose_randomly(g, rng):
             continue
+        # aucune carte perdue ni en double : pioche, défausse, mains et cartes jouées
+        cards = [c["name"] for c in g.deck + g.discard] + [
+            c["name"] for p in g.players for c in p.hand + [x for x in p.played if x["type"] not in ("corporation", "prelude")]]
+        size = size or len(cards)
+        assert len(cards) == size == len(set(cards)), "carte perdue ou en double"
+        if g.turmoil:
+            t = g.turmoil
+            for who in [p.index for p in g.players] + [-1]:
+                total = t.reserve[who] + (t.chairman == who) + sum(a["delegates"].get(who, 0) for a in t.parties.values())
+                assert total == (14 if who == -1 else 7) and t.reserve[who] >= 0, (who, total)
         acts = g.turn_actions()
         useful = [a for a in acts if a["type"] not in ("pass", "end")
                   and not (a["type"] == "standard" and a["key"] == "sell")]
@@ -63,6 +75,9 @@ def every_card(players, seed):
         g.temperature, g.oxygen, g.oceans, g.venus = -10, 6, 4, 10
         for t in g.colony_tiles[:2]:
             t.update(active=True, owners=[p.index])
+        g.turmoil.ruling = "Reds" if seed % 2 else "Unity"
+        g.turmoil.chairman, g.turmoil.reserve[-1] = -1, 5
+        g.turmoil.send(-1, "Greens"), g.turmoil.send(-1, "Greens"), g.turmoil.send(p.index, "Mars First")
         p.attackers = {q.index for q in g.players if q is not p}
         try:
             if card.get("cost") is not None:
@@ -133,7 +148,88 @@ def extension_rules():
     assert g.card_payment(p, shade) == {"titanium": 2, "Dirigibles": 4, "megacredits": 8}
 
 
+def table_rules():
+    """Récompenses, sens du draft et défausse."""
+    g = Game(["A", "B", "C", "D"], seed=3)
+    g.funded = {0: 0}
+
+    def points(*values):
+        g.measure = lambda p, counter: values[p.index]
+        return [g.score(p)["Récompenses"] for p in g.players]
+    assert points(4, 3, 2, 1) == [5, 2, 0, 0]
+    assert points(4, 4, 3, 1) == [5, 5, 0, 0]  # égalité au premier rang : pas de deuxième
+    assert points(4, 3, 3, 1) == [5, 2, 2, 0]
+    g = Game(["A", "B"], seed=3)
+    g.funded = {0: 0}
+    g.measure = lambda p, counter: 2 - p.index
+    assert [g.score(p)["Récompenses"] for p in g.players] == [5, 0]  # à deux, rien pour le second
+    ways = []
+    g = Game(["A", "B", "C"], seed=3, draft=True)
+    for g.generation in (1, 2, 3, 4):
+        ways.append(g.draft_way())
+    assert ways == [1, -1, 1, -1]  # impaire : à gauche ; paire : à droite
+    g = Game(["A", "B", "C"], seed=3)
+    g.queue.clear()
+    got = []
+    g._collect(lambda: g.draft_cards([[1, 2], [3, 4], [5, 6]], [[], [], []], got.append, None, 1))
+    for _ in range(3):
+        g.answer([0])
+    assert got == [[[1, 6], [3, 2], [5, 4]]]  # le reste de A est allé à B, le joueur suivant
+    g.deck, g.discard = [{"name": "x"}], [{"name": "y"}]
+    assert [c["name"] for c in g.draw(1)] == ["x"] and len(g.discard) == 1
+    assert [c["name"] for c in g.draw(1)] == ["y"]  # la défausse ne revient que pioche épuisée
+
+
+def turmoil_rules():
+    from turmoil import EVENTS
+    rng = random.Random(4)
+    g = Game(["A", "B", "C"], seed=4, prelude=False, ext={"turmoil": "rules"})
+    while g.pending():
+        choose_randomly(g, rng)
+    t, p, q = g.turmoil, g.players[g.active], g.players[(g.active + 1) % 3]
+    p.res["megacredits"], p.actions_done = 40, 0
+    before = t.reserve[p.index]
+    g.act({"type": "delegate", "party": "Kelvinists"})
+    assert p.res["megacredits"] == 40 and t.reserve[p.index] == before - 1  # le premier délégué est gratuit
+    g.act({"type": "delegate", "party": "Kelvinists"})
+    assert p.res["megacredits"] == 35
+    for area in t.parties.values():
+        area.update(delegates={}, leader=None)
+    t.dominant = "Kelvinists"
+    for who in (p.index, p.index, q.index):
+        t.send(who, "Kelvinists")
+    assert t.influence(p) == 2 and t.influence(q) == 1 and t.parties["Kelvinists"]["leader"] == p.index
+    # nouveau gouvernement : -1 NT à tous, le chef devient président et gagne 1 NT
+    g.stage, t.current = "solar", None
+    tr = [x.tr for x in g.players]
+    p.prod["heat"], p.res["megacredits"] = 3, 0
+    g._collect(t.phase)
+    g._collect(g.queue.popleft())
+    assert t.ruling == "Kelvinists" and t.chairman == p.index and p.res["megacredits"] == 3
+    assert [x.tr - y for x, y in zip(g.players, tr)] == [0 if x is p else -1 for x in g.players]
+    # Rouges : 3 M€ par NT, et l'action est refusée si l'on ne peut pas payer
+    g.stage, g.active, t.ruling = "actions", p.index, "Reds"
+    p.res["megacredits"], p.res["heat"], g.temperature = 16, 0, -30
+    assert not g.can_standard(p, "asteroid")
+    p.res["megacredits"] = 17
+    assert g.can_standard(p, "asteroid")
+    g._collect(lambda: g.standard(p, "asteroid"))
+    assert p.res["megacredits"] == 0
+    for name in EVENTS:  # chaque événement s'applique sans erreur
+        for size in (1, 3):
+            g = Game(["A", "B", "C"][:size], seed=5, ext=ALL)
+            while g.pending():
+                choose_randomly(g, rng)
+            g.turmoil.current, g.stage = name, "solar"
+            g._collect(g.turmoil.phase)
+            g.run()
+            while g.pending():
+                choose_randomly(g, rng)
+
+
 if __name__ == "__main__":
+    table_rules()
+    turmoil_rules()
     extension_rules()
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200
     for players in (["A"], ["A", "B"], list("ABCDE")):

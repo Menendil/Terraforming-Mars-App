@@ -471,7 +471,7 @@ def unmi(g, p, card):
     g.raise_tr(p, 1)
 
 
-ACTIONS["United Nations Mars Initiative"] = (lambda g, p, c: p.tr_raised and g.money(p) >= 3, unmi)
+ACTIONS["United Nations Mars Initiative"] = (lambda g, p, c: p.tr_raised and g.money(p) >= 3 and g.can_afford_tr(p, 1, 3), unmi)
 
 
 def robinson(g, p, card):

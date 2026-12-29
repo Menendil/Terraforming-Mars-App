@@ -62,9 +62,10 @@ def game(saves):
     host.wait("lobby", lambda m: m["players"] == ["PC", "Télé", "Zoé"])
     host.send(type="req", path="new", body={"ext": {"venus": "both"}})
     s = guest.wait("state")["data"]
-    assert s["viewer"] == 1 and s["mine"] == [1, 2] and s["decision"]["then"]
-    guest.send(type="req", path="answer", body={"picks": [0], "then": [0, 1], "move": 0, "seat": 1})
-    assert guest.wait("state")["data"]["viewer"] == 2
+    mine, first = s["mine"], s["viewer"]  # l'ordre du tour est tiré au sort
+    assert len(mine) == 2 and first == mine[0] and s["decision"]["then"]
+    guest.send(type="req", path="answer", body={"picks": [0], "then": [0, 1], "move": 0, "seat": first})
+    assert guest.wait("state")["data"]["viewer"] == mine[1]
     # la page de l'hôte se recharge : elle retrouve la partie
     host.file = host.link.attach()
     assert host.wait("connected")["code"] == "1234"
@@ -72,11 +73,11 @@ def game(saves):
     host.wait("state")
     # l'invité part puis revient, et l'hôte ferme
     guest.link.call("leave", [])
-    host.wait("state", lambda m: m["data"]["offline"] == ["Télé", "Zoé"])
+    host.wait("state", lambda m: sorted(m["data"]["offline"]) == ["Télé", "Zoé"])
     guest.link.call("join", [address])
     guest.wait("connected")
     guest.hello()
-    assert guest.wait("state")["data"]["mine"] == [1, 2]
+    assert guest.wait("state")["data"]["mine"] == mine
     host.link.call("leave", [])
     guest.wait("disconnected")
     guest.link.call("join", [address])

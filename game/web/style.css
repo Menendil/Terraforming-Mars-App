@@ -226,3 +226,35 @@ main{display:grid;grid-template-columns:290px minmax(380px,1fr) 280px;align-item
 .track span{position:relative;height:32px;border-radius:6px;background:#140d12;display:flex;align-items:center;justify-content:center;font-weight:700}
 .track span.on{outline:3px solid #fff;background:var(--accent);color:#22110a}.track .prod{padding:1px;border-width:1px}.track .ic{width:16px;height:16px}
 .track i{position:absolute;bottom:2px;right:2px;width:9px;height:9px;border-radius:50%;border:1px dashed #fff8}
+
+/* ordre du tour : le joueur en cours, puis une section par joueur à venir */
+.turnbadge{display:inline-flex;align-items:stretch;overflow:hidden;padding:0!important}
+.turnbadge>b{padding:3px 14px;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0}
+.turnbadge>i{background:var(--pc);font-style:normal;font-size:.62em;display:flex;align-items:center;justify-content:center;min-width:30px;padding:0 6px;border-left:2px solid #1c0d0d}
+.firstp{background:#fff3;border-radius:6px;padding:0 5px;font-weight:700}
+.piles{display:flex;align-items:center;gap:5px;color:var(--muted);margin-bottom:6px}.piles .ic{width:16px;height:16px}
+/* pioche */
+#drawn{position:fixed;inset:0;z-index:13;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+#drawn>b{background:#140d12e6;border:1px solid var(--accent);border-radius:12px;padding:6px 16px;font-size:18px;animation:pop .3s}
+#drawn>div{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;perspective:1100px;max-width:min(680px,96vw)}
+.flip{position:relative;width:min(170px,29vw);transform-style:preserve-3d;animation:draw 2.4s calc(var(--i)*.14s) cubic-bezier(.3,.9,.3,1) both}
+.flip .card{width:100%!important;max-width:none;backface-visibility:hidden;box-shadow:0 10px 30px #000c}
+.flip .back{position:absolute;inset:0;border-radius:12px;transform:rotateY(180deg);backface-visibility:hidden;border:3px solid #f6ece4;background:radial-gradient(circle at 50% 42%,#e2673f 0 26%,#8f3520 27% 34%,#2a1520 35%)}
+#drawn>div:has(.flip:only-child) .flip{width:min(230px,60vw)}
+@keyframes draw{0%{transform:translate(38vw,-45vh) rotateY(180deg) scale(.35);opacity:0}22%{transform:rotateY(180deg) scale(1);opacity:1}40%,78%{transform:none;opacity:1}100%{transform:translateY(55vh) scale(.4);opacity:0}}
+.dealing .cards:not(.refs) .card{animation:dealt .45s both}
+.dealing .cards .card:nth-child(2){animation-delay:.09s}.dealing .cards .card:nth-child(3){animation-delay:.18s}.dealing .cards .card:nth-child(4){animation-delay:.27s}.dealing .cards .card:nth-child(n+5){animation-delay:.36s}
+@keyframes dealt{from{transform:perspective(800px) translateY(-40px) rotateY(90deg);opacity:0}}
+@media(prefers-reduced-motion:reduce){.flip{animation:none}.flip .back{display:none}.dealing .card{animation:none!important}}
+/* Turmoil */
+.party{background:var(--party);color:#1c0d0d;border-radius:7px;padding:1px 8px;font-weight:800;white-space:nowrap}
+.tsum{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:8px}.tsum span{display:inline-flex;align-items:center;gap:4px}.tsum .ic{width:18px;height:18px}
+.pawn{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;border:2px solid #fff8;color:#1c0d0d;font-size:11px;line-height:1}
+.pawn.leader{width:23px;height:23px;border-color:#fff;font-size:14px}
+.policy{width:100%;margin-bottom:8px;white-space:normal}
+.gevents{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px;margin-bottom:8px}
+.gevent{background:#2e202c;border-radius:10px;padding:7px 9px;display:flex;flex-direction:column;gap:2px;font-size:13px}.gevent small{color:var(--muted)}.gevent:first-child{outline:2px solid var(--accent)}
+.areas{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.area{background:#2e202c;border:1px solid var(--line);border-left:5px solid var(--party);border-radius:10px;padding:7px 9px}.area.ruling{border-color:var(--party)}
+.area>small{color:var(--muted)}.ah{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.ah em{font-size:11px;color:var(--muted)}.ah button{margin-left:auto;padding:4px 9px;font-size:12px;display:inline-flex;align-items:center;gap:4px}.ah .ic{width:15px;height:15px}
+.pawns{display:flex;flex-wrap:wrap;gap:3px;align-items:center;min-height:27px;margin:4px 0}

@@ -27,18 +27,18 @@ def run(seed, phones, saves):
     def say(conn, wanted=False, **msg):
         deliver(host.receive(conn, json.dumps(msg)), wanted)
 
-    owner = []  # place -> téléphone
     for i, (c, n) in enumerate(zip(conns, phones)):
         say(c, type="hello", id=f"id{i}", name=f"P{i}")
         if n > 1:
             say(c, type="req", path="locals", body={"names": [f"P{i}"] + [f"P{i}-{k}" for k in range(1, n)]})
-        owner += [c] * n
     say("local", type="req", path="color", body={"index": 0, "color": 7})
     if len(conns) > 1:  # couleur déjà prise
         say("c1", True, type="req", path="color", body={"index": 0, "color": 7})
     say("local", type="req", path="new", body={"draft": seed % 2 == 0, "prelude": seed % 5 != 0,
                                                 "ext": EXTENSIONS[seed % 5]})
-    assert screens["local"]["colors"][0] == 7 and len(set(screens["local"]["colors"])) == len(owner)
+    owner = [conns[int(s["id"][2:])] for s in host.seats]  # place -> téléphone, dans l'ordre tiré au sort
+    colors = screens["local"]["colors"]
+    assert host.seats[colors.index(7)]["name"] == "P0" and len(set(colors)) == len(owner) == sum(phones)
     checked = together = False
     for step in range(20000):
         for c in conns:  # chacun ne voit que ses propres mains, et le bon joueur est affiché

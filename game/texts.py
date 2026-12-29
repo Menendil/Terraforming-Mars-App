@@ -75,6 +75,13 @@ def behavior_text(b):
     for a in add if isinstance(add, list) else [add] if add else []:
         where = f" à badge {TAGS[a['tag']]}" if a.get("tag") else ""
         out.append(f"+{amount(a.get('count', 1))} {TYPES.get(str(a.get('type', '')).lower(), 'ressource')} sur une carte{where}")
+    politics = b.get("turmoil", {})
+    if politics.get("influenceBonus"):
+        out.append("Effet : +1 influence")
+    if "sendDelegates" in politics:
+        send = politics["sendDelegates"]
+        out.append(f"Placez {amount(send['count'])} délégué(s)" + (", dans plusieurs partis si vous voulez"
+                                                                   if send.get("manyParties") else " dans un parti"))
     colonies = b.get("colonies", {})
     if "buildColony" in colonies:
         out.append("Installez une colonie" + (" (même là où vous en avez une)" if colonies["buildColony"].get("allowDuplicates") else ""))
@@ -126,6 +133,13 @@ def requirement_text(card):
             out.append(f"{r['floaters']} flotteurs")
         elif "colonies" in r:
             out.append(f"{word} {r['colonies']} colonie(s) à vous")
+        elif "party" in r:
+            from turmoil import LABEL
+            out.append(f"{LABEL[r['party']]} au pouvoir ou 2 délégués")
+        elif "chairman" in r:
+            out.append("être président")
+        elif "partyLeader" in r:
+            out.append(f"chef de {r['partyLeader']} parti(s)")
         elif "tr" in r:
             out.append(f"NT {r['tr']}")
         elif "resourceTypes" in r:
@@ -268,6 +282,17 @@ SPECIAL = {
     "Venus Shuttles": "Action : 12 M€ (-1 par badge Vénus) → Vénus +2 %.",
     "Venus Trade Hub": "Effet : +3 M€ à chacun de vos commerces.",
     "Unexpected Application": "Défaussez 1 carte.",
+    "Red Appeasement": "Personne d'autre ne doit avoir passé. Compte comme passer : votre génération s'arrête.",
+    "Special Permit": "Volez 4 plantes à un joueur.",
+    "Frontier Town": "Production énergie -1. Posez une ville : le bonus de la case compte 3 fois.",
+    "WG Project": "Piochez 3 préludes, jouez-en 1.",
+    # Turmoil
+    "Banned Delegate": "Retirez un délégué qui n'est pas chef de parti.",
+    "Cultural Metropolis": "Placez 2 délégués dans un parti.",
+    "GMO Contract": "Effet : +2 M€ par badge plante, animal ou microbe joué, celui-ci compris.",
+    "Recruitment": "Remplacez un délégué neutre, qui n'est pas chef, par un des vôtres.",
+    "Red Tourism Wave": "+1 M€ par case vide à côté de vos tuiles.",
+    "Vote Of No Confidence": "Remplacez le président neutre par un de vos délégués. NT +1.",
     # Promo
     "Interplanetary Trade": "Production M€ +1 par badge différent en jeu, celui-ci compris.",
     "Project Inspection": "Refaites une action de carte déjà utilisée cette génération.",

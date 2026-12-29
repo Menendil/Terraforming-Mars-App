@@ -33,7 +33,7 @@ async function api(path, body) {
   if (S) useColors(S.colors);
   picks = []; picks2 = []; peek = false;
   // En partie à deux, on cache l'écran quand la main change de joueur.
-  if (S && !S.solo && !S.over) { if (seen !== null && seen !== S.viewer) { veil = true; tab = "hand"; clearTimeout(veilTimer); veilTimer = setTimeout(() => { veil = false; renderOverlay(); }, 1000); } seen = S.viewer; }
+  if (S && !S.solo && !S.over) { if (seen !== null && seen !== S.viewer) { veil = true; tab = "hand"; clearTimeout(veilTimer); veilTimer = setTimeout(() => { veil = false; renderOverlay(); showDrawn(); }, 1000); } seen = S.viewer; }
   render();
   celebrate(prev);
 }
@@ -62,7 +62,10 @@ const act = async ({auto, usable, rates, ...action}) => {
   if (action.type === "end" && !await confirmBox("Finir votre tour ?", "La main passe au joueur suivant.", "Finir mon tour", "Annuler", "✋")) return;
   return api("act", {action});
 };
-const answer = p => api("answer", {picks: p});
+const answer = p => {
+  for (const i of p) if (S.decision.options[i]?.card) chosenCards.add(S.decision.options[i].card.name);   // choisie, donc pas « piochée »
+  return api("answer", {picks: p});
+};
 
 /* ---------- icônes originales ---------- */
 const badge = (bg, inner) => `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="${bg}" stroke="#fff8" />${inner}</svg>`;
@@ -127,6 +130,8 @@ const ICON = {
   asteroid: svg('<path d="M4 9l5-6 8 2 4 7-4 8-9 1-5-6z" fill="#8d8078" stroke="#4b423d" stroke-width="1.500"/><circle cx="10" cy="10" r="2" fill="#5f554f"/><circle cx="15" cy="15" r="1.500" fill="#5f554f"/>'),
   colony: svg('<rect x="3" y="3" width="18" height="18" rx="4" fill="#e9dccb" stroke="#5a3a2a" stroke-width="1.500"/><path d="M6 17a6 6 0 0112 0z" fill="#3577c9"/>'),
   fleet: svg('<path d="M12 2c4 4 4 10 2 14h-4C8 12 8 6 12 2zM8 13l-4 6 6-2M16 13l4 6-6-2" fill="#d9e2ee" stroke="#4a5568"/>'),
+  delegate: svg('<circle cx="12" cy="7" r="4.500" fill="#f6e7c8" stroke="#5a3a2a" stroke-width="1.500"/><path d="M4 22c0-7 4-9 8-9s8 2 8 9z" fill="#f6e7c8" stroke="#5a3a2a" stroke-width="1.500"/>'),
+  influence: svg('<path d="M12 2l9 5v6c0 5-4 8-9 9-5-1-9-4-9-9V7z" fill="#8a5bd6" stroke="#fff" stroke-width="1.200"/><path d="M12 7v9M8 11h8" stroke="#fff" stroke-width="2"/>'),
   ocean: hex("#2f86d6", '<path d="M5 10q3.500-4 7 0t7 0M5 16q3.500-4 7 0t7 0" stroke="#fff" fill="none" stroke-width="2"/>'),
   greenery: hex("#3f9b4f", '<path d="M12 4l6 9h-4v2l4 4H6l4-4v-2H6z" fill="#d8f5a2"/>'),
   city: hex("#8f939c", '<path d="M6 18v-7h4V6h5v7h3v5z" fill="#fff"/>'),
@@ -170,6 +175,9 @@ function effects(b) {
   if (d) out += prodBox(item(`<b>−</b><span class="any" title="N'importe quel joueur">${many(resIcon(d.type), d.count)}</span>`));
   out += list(b.stock);
   for (const [name, n] of Object.entries(b.global || {})) out += item(many(ICON[name], n));
+  const politics = b.turmoil || {};
+  if (politics.influenceBonus) out += item("<b>+1</b>" + ICON.influence);
+  if (politics.sendDelegates) out += item(typeof politics.sendDelegates.count === "object" ? ICON.delegate + "<b>/</b>" + ICON.colony : many(ICON.delegate, politics.sendDelegates.count));
   const col = b.colonies || {};
   if (col.buildColony) out += item(ICON.colony);
   if (col.addTradeFleet) out += item("<b>+</b>" + ICON.fleet);
@@ -284,6 +292,9 @@ function reqHTML(c) {
     if ("temperature" in r) return `${word} ${r.temperature} °C ${ICON.temperature}`;
     if ("oxygen" in r) return `${word} ${r.oxygen} % ${ICON.oxygen}`;
     if ("oceans" in r) return `${word} ${many(ICON.ocean, r.oceans)}`;
+    if (r.party) return `${partyTag(r.party)} ou 2${ICON.delegate}`;
+    if (r.chairman) return "président";
+    if (r.partyLeader) return `${r.partyLeader} chef(s) de parti`;
     if ("venus" in r) return `${word} ${r.venus} % ${ICON.venus}`;
     if (r.floaters) return many(ICON.floater, r.floaters);
     if ("colonies" in r) return `${word} ${many(ICON.colony, r.colonies)}`;
@@ -419,7 +430,7 @@ const memory = {
 
 /* ---------- journal : chaque entrée dit ce qu'elle a changé ---------- */
 const KIND_ICON = () => ({corp: "🏢", play: "🃏", prelude: "🚀", action: "⚡", sell: "💰", standard: "🏗️", milestone: "🏆",
-  award: "🥇", colony: ICON.colony, trade: ICON.fleet, government: "🏛️", pass: "⏭️", heat: ICON.temperature, greenery: ICON.greenery, city: ICON.city, capital: ICON.city,
+  award: "🥇", colony: ICON.colony, trade: ICON.fleet, government: "🏛️", turmoil: "🗳️", pass: "⏭️", heat: ICON.temperature, greenery: ICON.greenery, city: ICON.city, capital: ICON.city,
   ocean: ICON.ocean, attack: "💥", buy: ICON.card, income: "📈", end: "🏁", info: "ℹ️"});
 const kindIcon = k => KIND_ICON()[k] || ICON.tile;
 const signed = n => (n > 0 ? "+" : "−") + Math.abs(n);
@@ -457,6 +468,7 @@ function replay(n) {
 /* ---------- bulles : le fil des actions ---------- */
 let feedSeen = null, feedQueue = [], feedTimer = null;
 function forgetFeed() {
+  handsSeen.clear(); chosenCards.clear();
   feedSeen = null; feedQueue = [];
   const box = $("#feed");
   if (box) box.innerHTML = "";
@@ -555,6 +567,7 @@ function celebrate(prev) {
   for (const [id, at] of fresh) if (Date.now() - at > 3500) fresh.delete(id);
   const known = fresh.size, same = feed();
   if (fresh.size > known) render();   // pour faire « tomber » les nouvelles tuiles
+  showDrawn();
   if (same && !veil && prev && prev.players.length === S.players.length) animate(prev);
 }
 
@@ -574,19 +587,21 @@ function setupHTML() {
   ${setup.goals === "custom" ? `<button class="goalbutton" onclick="openGoals()">${goalCount()}</button>` : preview}`;
 }
 /* ---------- extensions : cartes compatibles, mécanique, ou les deux ---------- */
-const EXT = {venus: "Vénus", colonies: "Colonies", promo: "Cartes promo", prelude2: "Prélude 2"};
+const EXT = {venus: "Vénus", colonies: "Colonies", turmoil: "Turmoil", promo: "Cartes promo", prelude2: "Prélude 2"};
 function extensionsHTML(option) {
   if (!extData) return "";
   const has = k => ["rules", "both"].includes(setup.ext[k]);
   const rows = ["venus", "colonies"].map(k => {
     const n = extData[k], v = setup.ext[k] || "off";
-    return `<label class="pickrow">${ICON[k === "venus" ? "venus" : "colony"]}<span>${EXT[k]}</span><select onchange="setExt('${k}', this.value)">${option("off", "Sans", v)}${option("cards", `Cartes compatibles (${n.cards})`, v)}${option("rules", `Mécanique et ses cartes (${n.rules})`, v)}${option("both", `Les deux (${n.cards + n.rules})`, v)}</select></label>`;
+    const playable = n.cards - (has(k === "venus" ? "colonies" : "venus") ? 0 : n.floaters);
+    return `<label class="pickrow">${ICON[k === "venus" ? "venus" : "colony"]}<span>${EXT[k]}</span><select onchange="setExt('${k}', this.value)">${option("off", "Sans", v)}${option("cards", `Cartes compatibles (${playable})`, v)}${option("rules", `Mécanique et ses cartes (${n.rules})`, v)}${option("both", `Les deux (${n.cards + n.rules})`, v)}</select></label>`;
   });
+  rows.push(`<label class="pickrow">${ICON.delegate}<span>${EXT.turmoil}</span><select onchange="setExt('turmoil', this.value)">${option("off", "Sans", setup.ext.turmoil || "off")}${option("rules", `Mécanique et ses cartes (${extData.turmoil.rules})`, setup.ext.turmoil)}</select></label>`);
   const p2 = Object.entries(extData.prelude2.needs).filter(([k]) => k.split("+").every(has)).reduce((n, [, x]) => n + x, 0);
   rows.push(`<label class="pickrow">${ICON.card}<span>${EXT.promo}</span><select onchange="setExt('promo', this.value)">${option("off", "Sans", setup.ext.promo || "off")}${option("cards", `Avec (${extData.promo.cards})`, setup.ext.promo)}</select></label>`,
     `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", `Avec (${p2})`, setup.ext.prelude2)}</select></label>`);
   const hints = [];
-  if (setup.ext.prelude2 === "cards" && !p2) hints.push("Les cartes Prélude 2 utilisent toutes la mécanique de Vénus ou de Colonies : activez-en une.");
+  if (setup.ext.prelude2 === "cards" && !p2) hints.push("Les cartes Prélude 2 utilisent toutes la mécanique de Vénus, de Colonies ou de Turmoil : activez-en une.");
   return `<div class="exts"><b>Extensions</b><small>Cartes compatibles : elles n'utilisent ni les badges ni les règles de l'extension.</small>${rows.join("")}${hints.map(h => `<small class="hint">${h}</small>`).join("")}</div>`;
 }
 function setExt(key, value) { setSetup("ext", {...setup.ext, [key]: value}); }
@@ -739,13 +754,69 @@ function playerHTML(p, i) {
   const tags = Object.entries(p.tags).map(([t, n]) => `<span>${TAG[t]}${n}</span>`).join("");
   const sc = Object.entries(p.score).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
   return `<div class="panel player ${S.turn === i && !S.over ? "turn" : ""}" style="--pc:${COLORS[i]}">
-  <div class="name"><span>${esc(p.name)}${p.passed ? " (a passé)" : ""}</span><span class="tr">NT ${p.tr}</span></div>
+  <div class="name"><span>${esc(p.name)}${S.first === i && !S.solo ? ' <small class="firstp" title="Premier joueur de la génération">1er</small>' : ""}${p.passed ? " (a passé)" : ""}</span><span class="tr">NT ${p.tr}</span></div>
   <small>${esc(p.corp || "")} · ${p.handCount} en main · <span title="${esc(sc)}">score <b>${p.score.total}</b></span></small><div class="res">${res}</div><div class="tags">${tags}</div>${effectCards(p).length ? `<div class="chips">${effectCards(p).map(chip).join("")}</div>` : ""}${lastAction(i)}</div>`;
 }
 function lastAction(i) {
   const e = S.log.findLast(x => x.p === i);
   return e ? `<div class="last" onclick="replay(${e.n})">${kindIcon(e.k)} ${esc(e.t)}</div>` : "";
 }
+/* À qui le tour, puis les suivants : une section de couleur par joueur qui doit encore jouer. */
+function turnHTML() {
+  if (S.over) return `<span class="turnbadge" style="--pc:${COLORS[S.turn]}"><b>Partie terminée</b></span>`;
+  const together = S.waiting && ["setup", "research"].includes(S.stage);   // chacun choisit sur son écran
+  const n = S.players.length, order = together ? S.players.map((_, i) => (S.first + i) % n) : S.order;
+  const next = order.map(i => `<i style="--pc:${COLORS[i]}" title="${esc(S.players[i].name)}">${esc([...S.players[i].name].slice(0, 2).join(""))}</i>`).join("");
+  const label = together ? (S.stage === "setup" ? "Préparation" : "Recherche") : "Tour de " + esc(S.players[S.turn].name);
+  return `<span class="turnbadge" style="--pc:${together ? "var(--text)" : COLORS[S.turn]}"><b>${label}</b>${S.solo ? "" : next}</span>`;
+}
+
+/* ---------- Turmoil : partis, délégués, événements mondiaux ---------- */
+const PARTY = {"Mars First": ["Mars d'abord", "#c8653d"], Scientists: ["Scientifiques", "#dfe3e8"], Unity: ["Unité", "#5b8dd6"],
+  Greens: ["Verts", "#4faa4f"], Reds: ["Rouges", "#d2394a"], Kelvinists: ["Kelvinistes", "#a58bd0"]};
+const partyTag = k => `<span class="party" style="--party:${PARTY[k][1]}">${PARTY[k][0]}</span>`;
+const whoIs = i => i < 0 ? "neutre" : esc(S.players[i].name);
+const pawn = (i, leader) => `<span class="pawn ${leader ? "leader" : ""}" title="${leader ? "Chef : " : ""}${whoIs(i)}" style="background:${i < 0 ? "#8d8088" : COLORS[i]}">${leader ? "★" : ""}</span>`;
+function turmoilHTML() {
+  const t = S.turmoil;
+  if (!t) return "";
+  const me = S.viewer, policy = findAction("policy"), cost = t.cost[me];
+  const rows = t.parties.map(p => {
+    const pawns = p.delegates.map(([who, n]) => Array.from({length: n}, (_, k) => pawn(who, k === 0 && who === p.leader)).join("")).join("");
+    const a = findAction("delegate", "party", p.key);
+    return `<div class="area ${p.key === t.ruling ? "ruling" : ""}" style="--party:${PARTY[p.key][1]}"><div class="ah">${partyTag(p.key)}${p.key === t.ruling ? "<em>au pouvoir</em>" : ""}${p.key === t.dominant ? "<em>dominant</em>" : ""}
+      <button ${a < 0 ? "disabled" : `onclick="act(S.actions[${a}])"`}>${ICON.delegate} ${cost ? cost + " M€" : "gratuit"}</button></div>
+      <div class="pawns">${pawns || "<small>Aucun délégué</small>"}</div><small><b>Politique :</b> ${esc(p.policy)}<br><b>Bonus :</b> ${esc(p.bonus)}</small></div>`;
+  }).join("");
+  const event = (when, e) => e ? `<div class="gevent"><small>${when}</small><b>${esc(e.name)}</b><span>${esc(e.text)}</span></div>` : `<div class="gevent"><small>${when}</small><span>Aucun</span></div>`;
+  return `<div class="panel p-turmoil"><h3>Turmoil</h3>
+    <div class="tsum"><span>Président : ${pawn(t.chairman, true)} ${whoIs(t.chairman)}</span>${S.players.map((p, i) => `<span>${pawn(i)} ${ICON.influence}<b>${t.influence[i]}</b></span>`).join("")}<span>${ICON.delegate} ${t.reserve[me]} en réserve</span></div>
+    ${policy < 0 ? "" : `<button class="primary policy" onclick="act(S.actions[${policy}])">Politique au pouvoir : ${esc(t.parties.find(p => p.key === t.ruling).policy)}</button>`}
+    <div class="gevents">${event("Fin de cette génération", t.current)}${event("Suivante", t.coming)}${event("Dans deux générations", t.distant)}</div>
+    <div class="areas">${rows}</div></div>`;
+}
+
+/* ---------- pioche : visible seulement par celui qui pioche ---------- */
+const handsSeen = new Map(), chosenCards = new Set();
+let dealt = "";
+/* À chaque nouvel état : les cartes arrivées en main depuis la dernière fois que ce joueur a vu son écran. */
+function showDrawn() {
+  if (!S || veil) return;
+  const before = handsSeen.get(S.viewer), now = S.hand.map(c => c.name);
+  handsSeen.set(S.viewer, now);
+  if (!before || S.over) return;
+  const drawn = S.hand.filter(c => !before.includes(c.name) && !chosenCards.has(c.name));
+  for (const n of now) chosenCards.delete(n);
+  if (!drawn.length) return;
+  $("#drawn")?.remove();
+  const box = Object.assign(document.createElement("div"), {id: "drawn"});
+  const shown = drawn.slice(0, 6), zoomedBefore = zoomed;
+  box.innerHTML = `<b>${drawn.length > 1 ? `${drawn.length} cartes piochées` : "Carte piochée"}</b><div>${shown.map((c, i) => `<div class="flip" style="--i:${i}"><div class="back"></div>${cardHTML(c)}</div>`).join("")}</div>`;
+  zoomed = zoomedBefore;
+  document.body.append(box);
+  setTimeout(() => box.remove(), 2600 + shown.length * 140);
+}
+
 /* ---------- tuiles colonies ---------- */
 function gainIcon(t, kind, n) {
   if (Array.isArray(kind)) return kind;
@@ -799,7 +870,7 @@ function render() {
   const d = S.decision;
   const oldLog = $("#log");
   $("#app").innerHTML = `<header><span class="gen">Génération ${S.generation}${S.lastGeneration ? " / " + S.lastGeneration : ""} <span class="mytr" title="Votre niveau de terraformation">· NT ${me.tr}</span></span>
-  <span class="turnbadge" style="--pc:${COLORS[S.turn]}">${S.over ? "Partie terminée" : "Tour de " + esc(S.players[S.turn].name)}</span>
+  ${turnHTML()}
   ${gauge("Température", S.temperature + " °C", (S.temperature + 30) / 38 * 100, "linear-gradient(90deg,#4aa3ff,#ff6a3d)")}
   ${gauge("Oxygène", S.oxygen + " %", S.oxygen / 14 * 100, "#8fe08f")}
   ${S.venus == null ? "" : gauge("Vénus", S.venus + " %", S.venus / 30 * 100, "linear-gradient(90deg,#5ab7d6,#f1d27a)", "venus")}
@@ -809,9 +880,9 @@ function render() {
   ${peek && d ? `<div class="banner">Choix en attente <button onclick="peek=false;renderOverlay()">Revenir au choix</button></div>` : ""}
   <main><div class="col" id="side">${S.players.map(playerHTML).join("")}${actionPanel()}</div>
   <div class="col"><div class="panel p-board"><small class="mapname">Carte : ${esc(S.map)}</small>${boardSVG()}<div>${colonies ? "Hors de Mars : " + colonies : ""}</div></div>
-  ${coloniesHTML()}
+  ${turmoilHTML()}${coloniesHTML()}
   <div class="actions"><b class="whose" style="color:${COLORS[S.turn]}">Au tour de ${esc(S.players[S.turn].name)}</b>${conv}${actButton(findAction("end"), "Finir mon tour")}${actButton(findAction("pass"), "<b>Passer (fin de génération)</b>")}</div>
-  <div class="panel p-cards"><div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" onclick="tab='${k}';render()">${l}</button>`).join("")}</div>
+  <div class="panel p-cards"><small class="piles">${ICON.card} Pioche : ${S.deck} · Défausse : ${S.discard}</small><div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" onclick="tab='${k}';render()">${l}</button>`).join("")}</div>
   <div class="cards">${tab === "hand" ? hand : tableau(+tab[1])}</div>${reminder(S.players[tab === "hand" ? S.viewer : +tab[1]])}</div></div>
   <div class="col"><div class="panel list p-std"><h3>Projets standards</h3>${std}</div>
   ${S.solo ? "" : `<div class="panel p-goals"><h3>Jalons</h3>${goals(S.milestones, "milestone", 8)}</div><div class="panel p-goals"><h3>Récompenses</h3>${goals(S.awards, "award", S.awardCost)}</div>`}
@@ -831,7 +902,8 @@ function fitHeader() {
 addEventListener("resize", fitHeader);
 
 /* ---------- fin de partie : détail des points et courbes ---------- */
-const PARTS = ["NT", "Jalons", "Récompenses", "Forêts", "Villes", "Cartes"];
+const ALL_PARTS = ["NT", "Jalons", "Récompenses", "Forêts", "Villes", "Cartes", "Politique"];
+const parts = () => ALL_PARTS.filter(k => k in S.players[0].score);
 let endTab = "result", endPart = "total", endRes = "megacredits", endAt = null;
 const endSet = (key, v) => { if (key === "tab") { endTab = v; endAt = null; } else if (key === "part") endPart = v; else if (key === "res") endRes = v; else if (endAt === v) return; else endAt = v; renderOverlay(); };
 const who = i => `<span class="dot" style="background:${COLORS[i]}"></span> ${esc(S.players[i].name)}`;
@@ -839,7 +911,7 @@ function resultTable() {
   const best = Math.max(...S.players.map(p => p.score.total));
   const row = (label, key, cls = "") => `<tr class="${cls}"><th>${label}</th>${S.players.map(p => `<td class="${key === "total" && p.score.total === best ? "best" : ""}">${p.score[key]}</td>`).join("")}</tr>`;
   return `<table class="stats"><thead><tr><th></th>${S.players.map((p, i) => `<th>${who(i)}<small>${esc(p.corp || "")}</small></th>`).join("")}</tr></thead>
-    <tbody>${PARTS.map(k => row(k, k)).join("")}${row("Total", "total", "total")}</tbody></table>`;
+    <tbody>${parts().map(k => row(k, k)).join("")}${row("Total", "total", "total")}</tbody></table>`;
 }
 /* Une courbe par joueur ; toucher une génération affiche ses valeurs sous le graphique. */
 function curves(value) {
@@ -871,7 +943,7 @@ function endStats() {
   const tabs = [["result", "Résultat"], ["points", "Points"], ["prod", "Productions"]];
   const chips = (list, key, current) => `<div class="tabs small">${list.map(([k, l]) => `<button class="${k === current ? "on" : ""}" onclick="endSet('${key}','${k}')">${l}</button>`).join("")}</div>`;
   let body = resultTable();
-  if (endTab === "points") body = chips([["total", "Total"], ...PARTS.map(k => [k, k])], "part", endPart) + curves(p => p.score[endPart]);
+  if (endTab === "points") body = chips([["total", "Total"], ...parts().map(k => [k, k])], "part", endPart) + curves(p => p.score[endPart]);
   if (endTab === "prod") body = chips(Object.entries(RES).map(([k, [name, icon]]) => [k, icon + name]), "res", endRes) + curves(p => p.prod[endRes]);
   return `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === endTab ? "on" : ""}" onclick="endSet('tab','${k}')">${l}</button>`).join("")}</div>${body}`;
 }
@@ -918,7 +990,11 @@ function renderOverlay() {
     <button class="primary" ${picks.length < d.min || picks.length > d.max ? "disabled" : ""} onclick="answer(picks)">Valider</button>`;
   } else body = `<div class="opts">${d.options.map((x, i) => `<button onclick="answer([${i}])">${esc(x.label)}</button>`).join("")}</div>`;
   const scroll = o.firstElementChild?.scrollTop || 0;
-  o.innerHTML = `<div class="modal"><h2 style="color:${COLORS[d.player]}">${esc(title)}</h2>${body} <button onclick="peek=true;render()">Voir le plateau</button></div>`;
+  // cartes proposées (achat, draft, choix) : distribuées une à une la première fois qu'on les voit
+  const offer = d.kind === "cards" ? [S.viewer, d.title, S.generation, ...d.options.map(x => x.card.name)].join("|") : "";
+  const deal = offer && offer !== dealt && !d.options.every(x => S.hand.some(c => c.name === x.card.name));
+  if (offer) dealt = offer;
+  o.innerHTML = `<div class="modal ${deal ? "dealing" : ""}"><h2 style="color:${COLORS[d.player]}">${esc(title)}</h2>${body} <button onclick="peek=true;render()">Voir le plateau</button></div>`;
   o.firstElementChild.scrollTop = scroll;
 }
 function toggle(i) {
@@ -935,7 +1011,7 @@ function toggle2(i) {
   else picks2 = [...picks2.slice(1), i];   // le plus ancien choix laisse sa place
   renderOverlay();
 }
-function unveil() { veil = false; render(); }
+function unveil() { veil = false; render(); showDrawn(); }
 
 let pay = null;
 function playCard(a) {

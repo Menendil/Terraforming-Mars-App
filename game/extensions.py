@@ -19,6 +19,8 @@ def on_card_played(g, owner, card):
     for name, tag in (("Venusian Animals", "science"), ("Carbon Nanosystems", "science"), ("Martian Zoo", "earth")):
         if owner.has(name) and tags.count(tag):
             g.add_resource(owner, name, tags.count(tag))
+    if owner.has("GMO Contract"):
+        owner.res["megacredits"] += 2 * sum(t in ("plant", "animal", "microbe") for t in tags)
     if project and card.get("cost", 0) >= 20:
         if owner.has("Advertising"):
             owner.prod["megacredits"] += 1
@@ -303,7 +305,8 @@ def shuttle_cost(p):
     return max(0, 12 - p.tags("venus", wild=True))
 
 
-ACTIONS["Venus Shuttles"] = (lambda g, p, c: g.venus < 30 and g.money(p) >= shuttle_cost(p),
+ACTIONS["Venus Shuttles"] = (lambda g, p, c: g.venus < 30 and g.money(p) >= shuttle_cost(p)
+                            and g.can_afford_tr(p, 2 if g.venus == 14 else 1, shuttle_cost(p)),
                              lambda g, p, c: (g.pay(p, shuttle_cost(p)), g.raise_global(p, "venus", 1)))
 
 
