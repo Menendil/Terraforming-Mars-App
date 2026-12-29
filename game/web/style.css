@@ -268,3 +268,13 @@ main{display:grid;grid-template-columns:290px minmax(380px,1fr) 280px;align-item
 .trk b{text-align:right}.trk .nx{display:flex;justify-content:center;align-items:center;gap:2px;background:#2e202c;border-radius:8px;min-height:22px;font-weight:700}
 .botturn{margin-top:6px;font-size:13px}.botturn summary{color:var(--muted);cursor:pointer}.botturn ul{margin:4px 0 0;padding-left:18px}
 .banner button{color:var(--text)}
+
+/* ---------- bonus des pistes ---------- */
+.gauge{cursor:pointer}
+.marks{position:relative;height:17px;margin-top:3px}
+.marks>i{position:absolute;transform:translateX(-50%);display:flex;font-style:normal;line-height:0}
+.marks>i::before{content:"";position:absolute;left:50%;top:-10px;width:2px;height:9px;margin-left:-1px;background:#fff;opacity:.85}
+.marks svg{width:15px;height:15px}.marks .prod{padding:1px;border-width:1px;margin:0;border-radius:4px;display:flex}.marks .prod svg{width:11px;height:11px}
+.marks .done{opacity:.3}
+.bonuslist{list-style:none;padding:0;margin:0}.bonuslist li{display:flex;align-items:center;gap:10px;margin:8px 0}.bonuslist b{min-width:58px}.bonuslist svg{width:24px;height:24px}.bonuslist .done{opacity:.55}
+.gauge{white-space:nowrap}body:not([data-view]) .gauge{flex-basis:135px;min-width:135px}

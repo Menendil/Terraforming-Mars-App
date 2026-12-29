@@ -602,7 +602,7 @@ function celebrate(prev) {
 }
 
 /* ---------- carte de Mars, jalons et récompenses ---------- */
-let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}, automa: ""}, goalData = null, extData = null, picking = null;
+let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}, automa: "", scores: true}, goalData = null, extData = null, picking = null;
 try { Object.assign(setup, JSON.parse(memory.get("setup") || "{}")); } catch { /* réglage illisible : valeurs par défaut */ }
 const BOT_LEVELS = [["", "Personne : solo classique"], ["easy", "MarsBot, facile"], ["normal", "MarsBot, normal"], ["hard", "MarsBot, difficile"], ["brutal", "MarsBot, brutal"]];
 const BOT_TEXT = {"": "Terraformez Mars avant la dernière génération.", easy: "Il avance moins vite et vaut 5 de moins dans chaque récompense.",
@@ -622,6 +622,7 @@ function setupHTML() {
   return `${alone() ? `<label class="pickrow">🤖 Adversaire <select onchange="setSetup('automa', this.value)">${BOT_LEVELS.map(([v, l]) => option(v, l, setup.automa)).join("")}</select></label><small>${BOT_TEXT[setup.automa]}</small>` : ""}
   <label class="pickrow">Carte de Mars <select onchange="setSetup('map', this.value)">${["Tharsis", "Hellas", "Elysium"].map(m => option(m, m, setup.map)).join("")}${option("random", "Au hasard", setup.map)}</select></label>
   <label class="pickrow">Jalons et récompenses <select onchange="setSetup('goals', this.value)">${option("map", "Ceux de la carte", setup.goals)}${option("random", "Au hasard", setup.goals)}${option("custom", "Je choisis", setup.goals)}</select></label>
+  ${alone() && !setup.automa ? "" : `<label><input type="checkbox" ${setup.scores ? "checked" : ""} onchange="setSetup('scores', this.checked)"> Afficher le score des autres joueurs pendant la partie</label>`}
   ${extensionsHTML(option)}
   ${setup.goals === "custom" ? `<button class="goalbutton" onclick="openGoals()">${goalCount()}</button>` : preview}`;
 }
@@ -653,7 +654,7 @@ function setSetup(key, value) {
 }
 function setupBody() {
   const custom = {milestones: setup.milestones, awards: setup.awards};
-  return {map: setup.map, ext: extNow(), automa: withBot(), goals: setup.goals === "custom" ? custom : setup.goals};
+  return {map: setup.map, ext: extNow(), automa: withBot(), scores: setup.scores, goals: setup.goals === "custom" ? custom : setup.goals};
 }
 function redrawSetup() {
   const mode = $("#mode");
@@ -786,8 +787,23 @@ function boardSVG(hot = []) {
 }
 
 /* ---------- panneaux ---------- */
-function gauge(label, value, pct, color, cls = "") {
-  return `<div class="gauge ${cls}">${label}<b>${value}</b><div class="bar"><i style="width:${pct}%;background:${color}"></i></div></div>`;
+function gauge(label, value, pct, color, cls = "", bonus = []) {
+  const marks = bonus.map(b => `<i class="${b.done ? "done" : ""}" style="left:${b.at}%">${b.icon}</i>`).join("");
+  return `<div class="gauge ${cls}" onclick="trackInfo('${label}')" title="Voir les bonus">${label}<b>${value}</b><div class="bar"><i style="width:${pct}%;background:${color}"></i></div>${marks ? `<div class="marks">${marks}</div>` : ""}</div>`;
+}
+/* Bonus imprimés sur les pistes : [valeur atteinte, icône, explication]. */
+const TRACKS = {
+  "Température": {now: () => S.temperature, low: -30, high: 8, unit: "°C", bonus: [
+    [-24, () => prodBox(resIcon("heat")), "production de chaleur +1"], [-20, () => prodBox(resIcon("heat")), "production de chaleur +1"],
+    [0, () => ICON.ocean, "posez un océan"]]},
+  "Oxygène": {now: () => S.oxygen, low: 0, high: 14, unit: "%", bonus: [[8, () => ICON.temperature, "température +2 °C"]]},
+  "Vénus": {now: () => S.venus, low: 0, high: 30, unit: "%", bonus: [[8, () => ICON.card, "piochez 1 carte"], [16, () => ICON.tr, "NT +1"]]},
+};
+const trackMarks = name => { const t = TRACKS[name]; return t.bonus.map(([v, icon]) => ({at: (v - t.low) / (t.high - t.low) * 100, icon: icon(), done: t.now() >= v})); };
+function trackInfo(name) {
+  const t = TRACKS[name];
+  const rows = t.bonus.map(([v, icon, text]) => `<li class="${t.now() >= v ? "done" : ""}"><b>${v} ${t.unit}</b>${icon()}<span>${text}${t.now() >= v ? " (déjà pris)" : ""}</span></li>`).join("");
+  $("#zoom").innerHTML = `<div class="detail"><h3>${name} : ${t.now()} ${t.unit}</h3><p>Chaque cran rapporte 1 NT. Le joueur qui atteint ces cases gagne en plus :</p><ul class="bonuslist">${rows}</ul><small>Touchez pour fermer</small></div>`;
 }
 /* Plateau de MarsBot : ses pistes, et ce que déclenche la prochaine case de chacune. */
 function trackIcon(what) {
@@ -801,14 +817,14 @@ function trackIcon(what) {
   return ICON[what] || "–";
 }
 function botHTML(p, i) {
-  const b = p.bot, sc = Object.entries(p.score).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
+  const b = p.bot, sc = Object.entries(p.score || {}).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
   const tracks = b.tracks.map(t => {
     const next = t.pos + 1, effect = next > 18 ? "fin" : t.skip.includes(next) ? "–" : trackIcon(t.layout[next]);
     return `<div class="trk"><span class="tt">${t.tags.map(x => TAG[x]).join("")}</span><div class="bar"><i style="width:${t.pos / 18 * 100}%"></i></div><b>${t.pos}</b><span class="nx" title="Prochaine case">${effect}</span></div>`;
   }).join("");
   return `<div class="panel player bot ${S.turn === i && !S.over ? "turn" : ""}" style="--pc:${COLORS[i]}">
   <div class="name"><span>🤖 MarsBot${S.first === i ? ' <small class="firstp" title="Premier joueur de la génération">1er</small>' : ""}${p.passed ? " (a passé)" : ""}</span><span class="tr">NT ${p.tr}</span></div>
-  <small>Niveau ${b.level} · ${b.left} carte(s) à révéler · <span title="${esc(sc)}">score <b>${p.score.total}</b></span></small>
+  <small>Niveau ${b.level} · ${b.left} carte(s) à révéler${p.score ? ` · <span title="${esc(sc)}">score <b>${p.score.total}</b></span>` : ""}</small>
   <div class="botmoney">${resIcon("megacredits", p.res.megacredits)}<small>${b.rate} M€ = 1 point en fin de partie</small></div>
   <div class="tracks"><div class="trk head"><span>Piste</span><span></span><span></span><span>Ensuite</span></div>${tracks}</div>
   ${b.turn.length ? `<details class="botturn" open><summary>Son dernier tour</summary><ul>${b.turn.map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}</div>`;
@@ -817,10 +833,10 @@ function playerHTML(p, i) {
   if (p.bot) return botHTML(p, i);
   const res = Object.entries(RES).map(([k, [name, icon]]) => `<div title="${name}">${icon}<b>${p.res[k]}</b><span class="prod" title="Production">${p.prod[k] >= 0 ? "+" : ""}${p.prod[k]}</span></div>`).join("");
   const tags = Object.entries(p.tags).map(([t, n]) => `<span>${TAG[t]}${n}</span>`).join("");
-  const sc = Object.entries(p.score).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
+  const sc = Object.entries(p.score || {}).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
   return `<div class="panel player ${S.turn === i && !S.over ? "turn" : ""}" style="--pc:${COLORS[i]}">
   <div class="name"><span>${esc(p.name)}${S.first === i && !S.solo ? ' <small class="firstp" title="Premier joueur de la génération">1er</small>' : ""}${p.passed ? " (a passé)" : ""}</span><span class="tr">NT ${p.tr}</span></div>
-  <small>${esc(p.corp || "")} · ${p.handCount} en main · <span title="${esc(sc)}">score <b>${p.score.total}</b></span></small><div class="res">${res}</div><div class="tags">${tags}</div>${effectCards(p).length ? `<div class="chips">${effectCards(p).map(chip).join("")}</div>` : ""}${lastAction(i)}</div>`;
+  <small>${esc(p.corp || "")} · ${p.handCount} en main${p.score ? ` · <span title="${esc(sc)}">score <b>${p.score.total}</b></span>` : ""}</small><div class="res">${res}</div><div class="tags">${tags}</div>${effectCards(p).length ? `<div class="chips">${effectCards(p).map(chip).join("")}</div>` : ""}${lastAction(i)}</div>`;
 }
 function lastAction(i) {
   const e = S.log.findLast(x => x.p === i);
@@ -936,9 +952,9 @@ function render() {
   const oldLog = $("#log");
   $("#app").innerHTML = `<header><span class="gen">Génération ${S.generation}${S.lastGeneration ? " / " + S.lastGeneration : ""} <span class="mytr" title="Votre niveau de terraformation">· NT ${me.tr}</span></span>
   ${turnHTML()}
-  ${gauge("Température", S.temperature + " °C", (S.temperature + 30) / 38 * 100, "linear-gradient(90deg,#4aa3ff,#ff6a3d)")}
-  ${gauge("Oxygène", S.oxygen + " %", S.oxygen / 14 * 100, "#8fe08f")}
-  ${S.venus == null ? "" : gauge("Vénus", S.venus + " %", S.venus / 30 * 100, "linear-gradient(90deg,#5ab7d6,#f1d27a)", "venus")}
+  ${gauge("Température", S.temperature + " °C", (S.temperature + 30) / 38 * 100, "linear-gradient(90deg,#4aa3ff,#ff6a3d)", "", trackMarks("Température"))}
+  ${gauge("Oxygène", S.oxygen + " %", S.oxygen / 14 * 100, "#8fe08f", "", trackMarks("Oxygène"))}
+  ${S.venus == null ? "" : gauge("Vénus", S.venus + " %", S.venus / 30 * 100, "linear-gradient(90deg,#5ab7d6,#f1d27a)", "venus", trackMarks("Vénus"))}
   <span class="seas" title="Océans posés">${ICON.ocean}<b>${S.oceans}/9</b></span>
   <span style="margin-left:auto"></span><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="loadWindow()">📂 Charger</button><button onclick="newGameScreen(true)">Nouvelle partie</button></header>
   ${d && d.kind === "space" ? `<div class="banner">${esc(me.name)} — ${esc(d.title)} : cliquez une case entourée.</div>` : ""}
@@ -1014,6 +1030,15 @@ function endStats() {
 }
 
 /* ---------- fenêtres ---------- */
+/* Le bouton dit ce qu'il valide : l'action, le nombre de cartes et la somme en jeu. */
+function confirmLabel(d, n) {
+  const title = d.title.replace(S.players[d.player].name + " : ", "").toLowerCase();
+  const cards = `${n} carte${n > 1 ? "s" : ""}`;
+  const [what, price] = /(^| )achete/.test(title) ? ["l'achat", 3] : /^vendez/.test(title) ? ["la vente", 1] : /défaussez/.test(title) ? ["la défausse", /2 m€/.test(title) ? 2 : 0]
+    : /gardez/.test(title) ? ["la pioche", 0] : /^reprenez/.test(title) ? ["la reprise", 0] : ["", 0];
+  if (!n) return what === "l'achat" ? "Valider sans acheter de carte" : "Valider sans choisir de carte";
+  return what ? `Valider ${what} de ${cards}${price ? ` (${price * n} M€)` : ""}` : `Valider ${cards}`;
+}
 function renderOverlay() {
   const o = $("#overlay"), d = S.decision;
   if (veil) {
@@ -1049,12 +1074,12 @@ function renderOverlay() {
     const chosen = [...picks.map(i => d.options[i]), ...picks2.map(i => d.then.options[i])].map(x => esc(x.card.name)).join(" · ");
     body = part(1, "Choisissez 1 corporation", d.options, picks, d.min, "toggle") + part(2, `Choisissez ${d.then.min} préludes`, d.then.options, picks2, d.then.min, "toggle2")
       + (d.refs?.length ? `<h3 class="sep">Vos cartes de départ, à acheter ensuite</h3><div class="cards refs">${d.refs.map(c => cardHTML(c)).join("")}</div>` : "")
-      + `<div class="pickfoot"><small>${chosen || "Rien de choisi pour l'instant"}</small><button class="primary" ${ready ? "" : "disabled"} onclick="api('answer', {picks, then: picks2})">Valider</button></div>`;
+      + `<div class="pickfoot"><small>${chosen || "Rien de choisi pour l'instant"}</small><button class="primary" ${ready ? "" : "disabled"} onclick="api('answer', {picks, then: picks2})">Valider 1 corporation et ${d.then.min} préludes</button></div>`;
   } else if (d.kind === "cards") {
     const need = d.min === d.max ? `Choisissez ${d.min}` : `Choisissez de ${d.min} à ${d.max}`;
     body = `<p>${need} — ${picks.length} sélectionnée(s)</p><div class="cards">${d.options.map((x, i) => cardHTML(x.card, "pick " + (picks.includes(i) ? "picked" : ""), `onclick="toggle(${i})"`)).join("")}</div>
     ${d.refs?.length ? `<h3 class="sep">Vos cartes et options, pour vous aider à choisir</h3><div class="cards refs">${d.refs.map(c => cardHTML(c)).join("")}</div>` : ""}
-    <button class="primary" ${picks.length < d.min || picks.length > d.max ? "disabled" : ""} onclick="answer(picks)">Valider</button>`;
+    <button class="primary" ${picks.length < d.min || picks.length > d.max ? "disabled" : ""} onclick="answer(picks)">${confirmLabel(d, picks.length)}</button>`;
   } else body = `<div class="opts">${d.options.map((x, i) => `<button onclick="answer([${i}])">${esc(x.label)}</button>`).join("")}</div>`;
   const scroll = o.firstElementChild?.scrollTop || 0;
   // cartes proposées (achat, draft, choix) : distribuées une à une la première fois qu'on les voit

@@ -186,7 +186,7 @@ class Host:
             random.shuffle(seats)  # l'ordre du tour est tiré au sort : l'hôte n'est pas toujours premier
             self.meta = {"seed": random.randrange(2 ** 31), "names": [n for _, n, _ in seats], "parallel": True,
                          "colors": [c for _, _, c in seats], "rules": 4, "ext": body.get("ext") or {},
-                         "automa": automa_level(body, names),
+                         "automa": automa_level(body, names), "scores": bool(body.get("scores", True)),
                          "prelude": bool(body.get("prelude", True)),
                          "draft": bool(body.get("draft")) and len(names) > 1,
                          "banned": [str(n) for n in body.get("banned", [])],

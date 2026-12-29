@@ -32,10 +32,12 @@ def automa_level(body, names):
 
 
 def new_game(meta):
-    return Game(meta["names"], seed=meta["seed"], prelude=meta["prelude"], draft=meta["draft"],
+    game = Game(meta["names"], seed=meta["seed"], prelude=meta["prelude"], draft=meta["draft"],
                 parallel=meta.get("parallel", False), banned=meta.get("banned", ()),
                 map=meta.get("map", "Tharsis"), goals=meta.get("goals", "map"), ext=meta.get("ext"),
                 rules=meta.get("rules", 1), automa=meta.get("automa"))
+    game.show_scores = meta.get("scores", True)  # sinon, chacun ne voit que le sien jusqu'à la fin
+    return game
 
 
 def replay(data):
@@ -136,7 +138,8 @@ def state(g, seat=None):
             "corpCard": card_view(g, p.corp, p) if p.corp else None, "corp": p.corp["name"] if p.corp else None,
             "played": [card_view(g, c, p) for c in p.played],
             "tags": {} if p.bot else {t: p.tags(t) for t in texts.TAGS if p.tags(t)},
-            "score": g.score(p), "plantCost": g.plant_cost(p),
+            "score": g.score(p) if p is viewer or g.over or getattr(g, "show_scores", True) else None,
+            "plantCost": g.plant_cost(p),
             "fleets": p.fleets - p.trades, "floaters": g.floaters(p)})
     return {
         "solo": g.solo, "generation": g.generation, "lastGeneration": g.last_generation,

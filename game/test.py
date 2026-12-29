@@ -398,6 +398,20 @@ def prelude2_rules():
     assert n == 3
 
 
+def hidden_scores():
+    """Option « scores des autres » décochée : chacun ne reçoit que le sien, puis tout à la fin."""
+    from view import new_game, state
+    meta = {"names": ["A", "B", "C"], "seed": 2, "prelude": True, "draft": False, "rules": 4}
+    for shown in (True, False):
+        g = new_game(dict(meta, scores=shown))
+        for seat in range(3):
+            seen = [p["score"] is not None for p in state(g, seat)["players"]]
+            assert seen == [shown or i == seat for i in range(3)]
+        g.over = True
+        assert all(p["score"] for p in state(g, 0)["players"])
+    assert state(new_game(meta), 0)["players"][1]["score"]  # anciennes parties : scores visibles
+
+
 def turmoil_rules():
     from turmoil import EVENTS
     rng = random.Random(4)
@@ -564,6 +578,7 @@ def automa_rules():
 if __name__ == "__main__":
     automa_rules()
     prelude2_rules()
+    hidden_scores()
     table_rules()
     turmoil_rules()
     extension_rules()

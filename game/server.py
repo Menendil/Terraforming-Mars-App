@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
                     META = {"seed": random.randrange(2 ** 31), "names": [n for n, _ in seats], "rules": 4,
                             "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
                             "colors": [c for _, c in seats], "ext": body.get("ext") or {},
-                            "automa": automa_level(body, names),
+                            "automa": automa_level(body, names), "scores": bool(body.get("scores", True)),
                             "banned": [str(n) for n in body.get("banned", [])],
                             "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
                     GAME, HISTORY = new_game(META), []
