@@ -68,6 +68,13 @@ class Turmoil:
     def check_leader(self, party, who):
         """Le chef garde sa place tant que personne n'a plus de délégués que lui."""
         area = self.parties[party]
+        before = area["leader"]
+        self.elect(area, who)
+        new = area["leader"]
+        if new not in (before, None, NEUTRAL) and self.g.players[new].has("Corridors of Power"):
+            self.g.players[new].hand += self.g.draw(1)
+
+    def elect(self, area, who):
         d, n = area["delegates"], len(self.g.players)
         if not d:
             area["leader"] = None

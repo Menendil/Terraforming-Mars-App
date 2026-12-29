@@ -58,7 +58,7 @@ def load(name):
         return json.load(f)
 
 
-def extension_cards(ext, rules=3, prelude=True, solo=False):
+def extension_cards(ext, rules=4, prelude=True, solo=False):
     """Cartes projet des extensions choisies. ext : {extension: "cards" | "rules" | "both"}.
     cards : cartes jouables sans la mécanique de l'extension ; rules : la mécanique et les cartes qui s'en servent."""
     active = {m for m in MECHANICS if ext.get(m) in ("rules", "both")}
@@ -83,7 +83,9 @@ def starters(kind, ext, rules, automa=None):
     """Corporations ou préludes de la boîte de base, puis ceux de Prélude 2."""
     out = load({"corporation": "corporations", "prelude": "preludes"}[kind])
     if rules > 2 and ext.get("prelude2") == "cards":  # le livret Automa retire Recession
-        out += [c for c in load("prelude2") if c["type"] == kind and not (automa and c["name"] == "Recession")]
+        active = {m for m in MECHANICS if rules > 3 and ext.get(m) in ("rules", "both")}
+        out += [c for c in load("prelude2") if c["type"] == kind and set(c.get("needs", [])) <= active
+                and not (automa and c["name"] == "Recession")]
     return out
 
 
@@ -160,9 +162,9 @@ class Player:
 
 class Game:
     def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=(),
-                 map="Tharsis", goals="map", ext=None, rules=3, automa=None):
+                 map="Tharsis", goals="map", ext=None, rules=4, automa=None):
         """automa : niveau de MarsBot pour une partie à un joueur contre lui, ou None.
-        rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8)."""
+        rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8 ; 3 : avant la 1.9)."""
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
         self.parallel = parallel  # un écran par joueur : les choix indépendants se font en même temps
@@ -489,9 +491,15 @@ class Game:
             p.res["megacredits"] -= 3 * len(chosen[p.index]["cards"])
             self.later(self.put_in_play, p, corp)
             self.later(self.corp_first_action, p, corp)
+        if self.rules > 3:  # avant les préludes, dont certains installent une colonie
+            self.solo_colonies()
         for p in self.humans:
             for card in chosen[p.index].get("preludes", []):
                 self.later(self.play_prelude, p, card)
+        if self.rules < 4:
+            self.solo_colonies()
+
+    def solo_colonies(self):
         if self.solo and self.with_colonies:  # solo : production M€ -2 et une tuile colonie en moins
             p = self.players[0]
             p.prod["megacredits"] -= 2
@@ -784,6 +792,8 @@ class Game:
             if self.stage == "final_greenery":
                 continue
             if not self.government:
+                if name == "venus" and p.has("Venus Contract"):
+                    p.res["megacredits"] += 3
                 self.raise_tr(p, 1)
                 if name == "venus" and value == 8:
                     p.hand += self.draw(1)
@@ -1690,6 +1700,9 @@ class Game:
             self.colony_gain(p, t, spec["build"][0], spec["build"][1])
             t["owners"].append(p.index)
             t["track"] = max(t["track"], len(t["owners"]))
+            for q in self.players:
+                if q.has("Colony Trade Hub"):
+                    q.res["megacredits"] += 2
         self.choose(p, "Où installer votre colonie ?",
                     [(f"{t['name']} : {COLONIES[t['name']]['buildText']}", lambda t=t: build(t))
                      for t in self.open_colonies(p, duplicates) if only is None or t["name"] in only])

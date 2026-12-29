@@ -752,3 +752,48 @@ ACTIONS["Board of Directors"] = (lambda g, p, c: p.card_resources(c) > 0 and boo
 ACTIONS["World Government Advisor"] = (
     lambda g, p, c: any(g.can_progress(k) for k in ("temperature", "oxygen", "oceans", "venus")),
     lambda g, p, c: g.world_government(p))
+
+
+# Préludes liés à Vénus, Colonies et Turmoil
+FLOATER_CARDS = {  # cartes qui montrent un flotteur sans en porter
+    "Aerosport Tournament", "Air-Scrapping Expedition", "Atmoscoop", "Hydrogen to Venus", "Stratospheric Birds", "Airliners",
+    "Air Raid", "Floater Leasing", "Floater Prototypes", "Floater Technology", "Nitrogen from Titan", "GHG Shipment",
+    "Stratospheric Expedition", "Venus Shuttles"}
+
+
+@play("Atmospheric Enhancers")
+def enhancers(g, p, card):
+    p.hand += g.draw_matching(2, test=lambda c: c["name"] in FLOATER_CARDS or c.get("resourceType") == "Floater")
+
+
+@play("Planetary Alliance")
+def alliance(g, p, card):
+    p.hand += g.draw_matching(1, "jovian") + g.draw_matching(1, "venus")
+
+
+@can("Early Colonization")
+def can_settle(g, p, card):
+    return bool(g.open_colonies(p))
+
+
+@play("Early Colonization")
+def settle(g, p, card):
+    for t in g.colony_tiles:
+        if t["active"]:
+            t["track"] = min(6, t["track"] + 2)
+    g.build_colony(p)
+
+
+@can("Old Mining Colony")
+def can_old_mine(g, p, card):
+    return bool(p.hand)
+
+
+@play("Old Mining Colony")
+def old_mine(g, p, card):
+    g.discard_cards(p, 1)
+
+
+@play("High Circles")
+def circles(g, p, card):
+    p.hand += g.draw_matching(1, test=lambda c: any("party" in r for r in c.get("requirements", [])))

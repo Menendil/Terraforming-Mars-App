@@ -18,5 +18,15 @@
   {"name": "Space Lanes", "set": "prelude2", "type": "prelude", "tags": ["space"], "cardDiscount": [{"tag": "jovian", "amount": 2}, {"tag": "earth", "amount": 2}, {"tag": "venus", "amount": 2}], "behavior": {"stock": {"titanium": 3}}},
   {"name": "Suitable Infrastructure", "set": "prelude2", "type": "prelude", "tags": ["building"], "behavior": {"stock": {"steel": 5}}},
   {"name": "Terraforming Deal", "set": "prelude2", "type": "prelude", "tags": ["earth"]},
-  {"name": "World Government Advisor", "set": "prelude2", "type": "prelude", "tags": ["earth"], "behavior": {"tr": 2, "drawCard": 1}}
+  {"name": "World Government Advisor", "set": "prelude2", "type": "prelude", "tags": ["earth"], "behavior": {"tr": 2, "drawCard": 1}},
+  {"name": "Atmospheric Enhancers", "set": "prelude2", "type": "prelude", "needs": ["venus"], "tags": ["venus"], "behavior": {"or": {"behaviors": [{"global": {"temperature": 2}}, {"global": {"oxygen": 2}}, {"global": {"venus": 2}}]}}},
+  {"name": "Planetary Alliance", "set": "prelude2", "type": "prelude", "needs": ["venus"], "tags": ["earth", "jovian", "venus"], "behavior": {"tr": 2}},
+  {"name": "Venus Contract", "set": "prelude2", "type": "prelude", "needs": ["venus"], "tags": ["venus"], "behavior": {"tr": 1, "drawCard": {"count": 1, "tag": "venus"}}},
+  {"name": "Venus L1 Shade", "set": "prelude2", "type": "prelude", "needs": ["venus"], "tags": ["space"], "behavior": {"global": {"venus": 3}}},
+  {"name": "Colony Trade Hub", "set": "prelude2", "type": "prelude", "needs": ["colonies"], "tags": ["space"], "behavior": {"production": {"energy": 1}, "stock": {"titanium": 2}}},
+  {"name": "Early Colonization", "set": "prelude2", "type": "prelude", "needs": ["colonies"], "tags": ["space"], "behavior": {"stock": {"energy": 3}}},
+  {"name": "Old Mining Colony", "set": "prelude2", "type": "prelude", "needs": ["colonies"], "tags": ["space"], "behavior": {"production": {"titanium": 1}, "colonies": {"buildColony": {}}}},
+  {"name": "Corridors of Power", "set": "prelude2", "type": "prelude", "needs": ["turmoil"], "tags": ["earth"], "behavior": {"stock": {"megacredits": 4}, "tr": 1}},
+  {"name": "High Circles", "set": "prelude2", "type": "prelude", "needs": ["turmoil"], "tags": ["earth"], "behavior": {"tr": 1, "turmoil": {"influenceBonus": 1, "sendDelegates": {"count": 2}}}},
+  {"name": "Rise to Power", "set": "prelude2", "type": "prelude", "needs": ["turmoil"], "tags": [], "behavior": {"production": {"megacredits": 3}, "turmoil": {"sendDelegates": {"count": 3, "manyParties": true}}}}
 ]

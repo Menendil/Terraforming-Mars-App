@@ -289,6 +289,14 @@ const SPECIAL_ICONS = {
   "Recession": () => lose("megacredits", 5) + prodBox(lose("megacredits", 1)),
   "Soil Bacteria": () => ON(tags_("plant", "microbe"), R_("plants", 1)),
   "Suitable Infrastructure": () => ON(prodBox(plus(ICON.resource)), R_("megacredits", 2)),
+  "Atmospheric Enhancers": () => item(many(ICON.card, 2) + ICON.floater),
+  "Planetary Alliance": () => item(ICON.card + tagIcon("jovian")) + item(ICON.card + tagIcon("venus")),
+  "Venus Contract": () => ON(ICON.venus, R_("megacredits", 3)),
+  "Colony Trade Hub": () => ON(ANY(ICON.colony), R_("megacredits", 2)),
+  "Early Colonization": () => item("<b>+2</b><small>curseur de chaque colonie</small>") + item(ICON.colony),
+  "Old Mining Colony": () => item("<b>−</b>" + ICON.card),
+  "Corridors of Power": () => ON("<small>chef de parti</small>", item(ICON.card)),
+  "High Circles": () => item(ICON.card + "<small>à parti</small>"),
   "Terraforming Deal": () => ON(ICON.tr, R_("megacredits", 2)),
   "World Government Advisor": () => ACT("", OR_(item(ICON.temperature), item(ICON.oxygen), item(ICON.ocean))),
   "Indentured Workers": () => item(ICON.card + "<b>:</b><b>−</b>" + resIcon("megacredits", 8)),
@@ -631,8 +639,8 @@ function extensionsHTML(option) {
   const p2 = Object.entries(extData.prelude2.needs).filter(([k]) => k.split("+").every(has)).reduce((n, [, x]) => n + x, 0);
   rows.push(`<label class="pickrow">${ICON.card}<span>${EXT.promo}</span><select onchange="setExt('promo', this.value)">${option("off", "Sans", setup.ext.promo || "off")}${option("cards", `Avec (${extData.promo.cards})`, setup.ext.promo)}</select></label>`,
     `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", "Avec", setup.ext.prelude2)}</select></label>`);
-  const more = extData.prelude2;
-  if (setup.ext.prelude2 === "cards") rows.push(`<small class="hint">Prélude 2 ajoute ${more.corporations} corporations, ${more.preludes - (bot ? 1 : 0)} préludes (si la partie en utilise) et ${p2} carte(s) projet${p2 || bot ? "" : ". Ses cartes projet demandent la mécanique de Vénus, de Colonies ou de Turmoil"}.</small>`);
+  const more = extData.prelude2.starters, preludes = ["venus", "colonies", "turmoil"].reduce((n, k) => n + (has(k) ? more["preludes+" + k] : 0), more.preludes) - (bot ? 1 : 0);
+  if (setup.ext.prelude2 === "cards") rows.push(`<small class="hint">Prélude 2 ajoute ${more.corporations} corporations, ${preludes} préludes (si la partie en utilise) et ${p2} carte(s) projet${p2 || bot ? "" : ". La mécanique de Vénus, de Colonies ou de Turmoil en ajoute d'autres"}.</small>`);
   const hints = bot ? ["MarsBot ne connaît pas encore les règles de Vénus, de Colonies et de Turmoil : seules leurs cartes compatibles sont proposées."] : [];
   return `<div class="exts"><b>Extensions</b><small>Cartes compatibles : elles n'utilisent ni les badges ni les règles de l'extension.</small>${rows.join("")}${hints.map(h => `<small class="hint">${h}</small>`).join("")}</div>`;
 }

@@ -215,6 +215,10 @@ def prelude2_rules():
     on = {"prelude2": "cards"}
     assert len(starters("corporation", on, 3)) - len(starters("corporation", {}, 3)) == 5
     assert len(starters("prelude", on, 3)) - len(starters("prelude", {}, 3)) == 15
+    for more, n in (({"venus": "both"}, 19), ({"colonies": "rules"}, 18), ({"turmoil": "rules"}, 18), ({"venus": "cards"}, 15),
+                    (ALL, 25)):
+        assert len(starters("prelude", {**more, **on}, 4)) - len(starters("prelude", {}, 4)) == n
+    assert len(starters("prelude", ALL, 3)) - len(starters("prelude", {}, 3)) == 15  # parties 1.8 : même pioche
     assert len(starters("prelude", on, 2)) == len(starters("prelude", {}, 3))
     assert len(starters("prelude", on, 3, "normal")) - len(starters("prelude", {}, 3)) == 14
     g, p = fresh("Nirgal Enterprises")
@@ -330,6 +334,68 @@ def prelude2_rules():
     assert len(g.pending().options) == 3
     pick(g, "température")
     assert g.temperature == -28 and p.tr == tr and not g.government
+    # ceux qui demandent Vénus, Colonies ou Turmoil
+    from extensions import FLOATER_CARDS
+    assert FLOATER_CARDS <= {c["name"] for c in load("extensions")}, FLOATER_CARDS - {c["name"] for c in load("extensions")}
+    g, p = fresh(ext=ALL)
+    g.turmoil.ruling, tr, have = "Greens", p.tr, len(p.hand)
+    put(g, p, new["Atmospheric Enhancers"])
+    pick(g, "Oxygène")
+    assert g.oxygen == 2 and p.tr == tr + 2 and len(p.hand) == have + 2
+    assert all(c["name"] in FLOATER_CARDS or c.get("resourceType") == "Floater" for c in p.hand[-2:])
+    put(g, p, new["Planetary Alliance"])
+    assert "jovian" in p.hand[-2]["tags"] and "venus" in p.hand[-1]["tags"] and p.tr == tr + 4
+    put(g, p, new["Venus Contract"])
+    g.venus, p.res["megacredits"] = 0, 0
+    put(g, p, new["Venus L1 Shade"])
+    assert g.venus == 6 and p.res["megacredits"] == 9
+    g.government = True
+    g.raise_global(p, "venus", 1)
+    g.government = False
+    assert p.res["megacredits"] == 9  # rien quand c'est le gouvernement mondial
+    moon, io = ({"name": n, "active": True, "track": 1, "owners": [], "visitor": None} for n in ("Lune", "Io"))
+    off = {"name": "Titan", "active": False, "track": 1, "owners": [], "visitor": None}
+    g.colony_tiles[:] = [moon, io, off]
+    put(g, p, new["Colony Trade Hub"])
+    p.res["megacredits"] = 0
+    put(g, p, new["Early Colonization"])
+    assert [t["track"] for t in g.colony_tiles] == [3, 3, 1]
+    pick(g, "Lune")
+    assert moon["owners"] == [p.index] and p.res["megacredits"] == 2
+    q, have = g.players[1 - p.index], len(p.hand)
+    g._collect(lambda: g.build_colony(q, only=["Io"]))
+    g.run()
+    assert p.res["megacredits"] == 4  # les colonies des autres aussi
+    put(g, p, new["Old Mining Colony"])
+    g.answer([0])  # Io est la seule tuile libre : il ne reste qu'à défausser
+    assert len(p.hand) == have - 1 and io["owners"] == [q.index, p.index]
+    t = g.turmoil
+    for area in t.parties.values():
+        area.update(delegates={}, leader=None)
+    t.reserve.update({0: 7, 1: 7})
+    put(g, p, new["Corridors of Power"])
+    have = len(p.hand)
+    t.send(p.index, "Reds")
+    t.send(p.index, "Reds")
+    assert len(p.hand) == have + 1  # une seule fois : il devient chef, puis le reste
+    for _ in range(3):
+        t.send(q.index, "Reds")
+    t.send(p.index, "Reds")
+    assert len(p.hand) == have + 1 and t.parties["Reds"]["leader"] == q.index  # à égalité, le chef garde sa place
+    t.send(p.index, "Reds")
+    assert len(p.hand) == have + 2
+    put(g, p, new["High Circles"])
+    assert t.influence_bonus[p.index] == 1
+    pick(g, "Verts")
+    assert any("party" in r for r in p.hand[-1]["requirements"])
+    assert t.parties["Greens"]["delegates"][p.index] == 2
+    t.reserve[p.index] = 3
+    put(g, p, new["Rise to Power"])
+    n = 0
+    while g.pending():
+        g.answer([n])
+        n += 1
+    assert n == 3
 
 
 def turmoil_rules():

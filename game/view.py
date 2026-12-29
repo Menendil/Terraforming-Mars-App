@@ -175,9 +175,10 @@ def catalog():
         if c["set"] not in MECHANICS:
             key = "+".join(needs)
             size["needs"][key] = size["needs"].get(key, 0) + 1
+    starters = sizes["prelude2"]["starters"] = {}  # corporations et préludes, selon l'extension qu'ils demandent
     for c in load("prelude2"):
-        kind = c["type"] + "s"
-        sizes["prelude2"][kind] = sizes["prelude2"].get(kind, 0) + 1
+        key = "corporations" if c["type"] == "corporation" else "+".join(["preludes", *c.get("needs", [])])
+        starters[key] = starters.get(key, 0) + 1
     return {"goals": goals, "extensions": sizes, "cards": [{"name": c["name"], "kind": kind, "type": c["type"], "tags": c.get("tags", []), "cost": c.get("cost"),
              "text": texts.card_text(c), "set": c.get("set")}
             for kind, file in (("corporations", "corporations"), ("preludes", "preludes"), ("cartes", "cartes"),
