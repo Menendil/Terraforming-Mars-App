@@ -21,9 +21,9 @@ EXTENSIONS = ({}, {"venus": "both", "colonies": "both", "turmoil": "rules", "pro
 ALL = EXTENSIONS[1]
 
 
-def random_game(seed, players, prelude=True, draft=False, map="Tharsis", goals="map", ext=None):
+def random_game(seed, players, prelude=True, draft=False, map="Tharsis", goals="map", ext=None, automa=None):
     rng = random.Random(seed)
-    g = Game(players, seed=seed, prelude=prelude, draft=draft, map=map, goals=goals, ext=ext)
+    g = Game(players, seed=seed, prelude=prelude, draft=draft, map=map, goals=goals, ext=ext, automa=automa)
     size = None
     for _ in range(20000):
         if g.over:
@@ -33,6 +33,8 @@ def random_game(seed, players, prelude=True, draft=False, map="Tharsis", goals="
         # aucune carte perdue ni en double : pioche, défausse, mains et cartes jouées
         cards = [c["name"] for c in g.deck + g.discard] + [
             c["name"] for p in g.players for c in p.hand + [x for x in p.played if x["type"] not in ("corporation", "prelude")]]
+        if g.automa:
+            cards += [c["name"] for c in g.automa.cards + g.automa.deck if not isinstance(c, str)]
         size = size or len(cards)
         assert len(cards) == size == len(set(cards)), "carte perdue ou en double"
         if g.turmoil:
@@ -227,7 +229,124 @@ def turmoil_rules():
                 choose_randomly(g, rng)
 
 
+def automa_rules():
+    """MarsBot : points du livret vérifiés un par un."""
+    def fresh(**kw):
+        g = Game(["A"], seed=8, **{"automa": "normal", **kw})
+        rng = random.Random(8)
+        while g.pending():
+            choose_randomly(g, rng)
+        g.automa.res.set(0)
+        g.log.clear()
+        return g, g.humans[0], g.automa
+    g, p, bot = fresh()
+    assert not g.solo and p.tr >= 20 and g.active == 0 and len(bot.deck) == 7  # préludes : 3 cartes de plus
+    assert not any(c["tile"] for c in g.cells.values() if c["owner"] == -1)  # pas de villes neutres
+    assert len(fresh(prelude=False)[2].deck) == 4 and len(fresh(prelude=False, automa="brutal")[2].deck) == 5
+    # prendre une ressource retire des M€, et une production fait reculer la piste, dont la case ne sert plus
+    bot.res.set(10)
+    bot.res["plants"] -= 4
+    bot.res["steel"] += 9
+    assert bot.money == 6 and set(bot.res.values()) == {6}
+    space = bot.track("space")
+    space["pos"], g.temperature = 2, -30
+    bot.prod.sync()
+    bot.advance(space)
+    assert (g.temperature, space["pos"], bot.prod["titanium"]) == (-28, 3, 3)
+    bot.prod["titanium"] -= 1
+    assert space["pos"] == 2
+    bot.advance(space)
+    assert space["pos"] == 3 and g.temperature == -28
+    # bonus de chaleur : 2 M€ ; à 0 °C un océan, ou un échec s'il n'y en a plus ; 8 % d'oxygène, température finie
+    bot.res.set(0)
+    g.temperature = -26
+    g.raise_global(bot, "temperature", 1)
+    assert bot.money == 2
+    g.temperature, g.oceans, seas = -2, 9, bot.money
+    g.raise_global(bot, "temperature", 1)
+    assert bot.money == seas + 5
+    g.temperature, g.oxygen = 8, 7
+    g.raise_global(bot, "oxygen", 1)
+    assert bot.money == seas + 10
+    # piste au bout, carte sans badge : 5 M€ (3 en facile)
+    for level, n in (("normal", 5), ("easy", 3)):
+        g, p, bot = fresh(automa=level)
+        bot.track("space")["pos"] = 18
+        bot.advance(bot.track("space"))
+        bot.project({"name": "Vide", "type": "automated", "tags": [], "cost": 1})
+        assert bot.money == 2 * n
+        t = bot.track("science")
+        t["pos"] = 0
+        bot.advance(t)  # la case suivante fait avancer encore, sauf en facile
+        assert t["pos"] == (2 if n == 5 else 1)
+    # placement : forêt près de ses villes et loin de celles du joueur ; 1 M€ par icône, 2 M€ par océan voisin
+    g, p, bot = fresh()
+    for c in g.cells.values():
+        c.update(tile=None, owner=None)
+    g.cells["4,4"].update(tile="city", owner=bot.index)
+    g.cells["4,6"].update(tile="city", owner=p.index)
+    bot.res.set(0)
+    assert bot.tile("greenery")
+    wood = next(c for c in g.cells.values() if c["tile"] == "greenery")
+    assert g.cells["4,4"] in list(g.neighbours(wood)) and g.cells["4,6"] not in list(g.neighbours(wood))
+    assert bot.money == len(wood["bonus"]) + 2 * len(bot.near(wood, "ocean"))
+    # jalons gratuits, trois au plus ; récompense où il mène ; égalité : 5 points chacun
+    g.claimed, g.funded = {}, {}
+    for t in bot.tracks:
+        t["pos"] = 8
+    p.res["megacredits"] = 0
+    assert {g.milestones[i]["name"] for i in bot.claimable()} == {"Bâtisseur", "Planificateur"}
+    assert bot.claim() and bot.claim() and not bot.claim() and bot.money < 8
+    p.prod["megacredits"], p.res["heat"], p.res["energy"], p.prod["heat"] = 0, 5, 5, 5
+    assert bot.fund() and g.awards[next(iter(g.funded))]["name"] == "Banquier"
+    p.prod["megacredits"] = 16
+    assert [g.score(q)["Récompenses"] for q in g.players] == [5, 5]
+    # score : M€ convertis, réseau neuronal
+    g, p, bot = fresh(prelude=False)
+    bot.res.set(17)
+    for g.generation, points in ((1, 2), (12, 2), (13, 2), (16, 4), (19, 17)):
+        assert bot.points()["M€"] == points, g.generation
+    for c in g.cells.values():
+        c.update(tile=None, owner=None)
+    assert bot.on_neural()
+    beside = list(g.neighbours(bot.neural))
+    assert len(beside) == 6 and bot.points()["Réseau neuronal"] == 6
+    beside[0].update(tile="city", owner=p.index)
+    assert bot.points()["Réseau neuronal"] == 5
+    # cartes bonus : météores, lobbyistes, surperformance
+    p.res["plants"] = 4
+    assert bot.on_meteor() and p.res["plants"] == 0 and bot.index in p.attackers
+    p.res["plants"] = 2
+    assert not bot.on_meteor()
+    g.temperature, g.oxygen, g.oceans = -28, 0, 0
+    assert bot.on_lobbyists() and g.temperature == -24
+    g.temperature, g.oxygen = -18, 7
+    tr = bot.tr
+    assert bot.on_lobbyists() and g.oxygen == 9 and bot.tr == tr + 3  # 2 oxygène, 1 température
+    # difficile : jalon payant au premier tour quand il en remplit trois
+    g, p, bot = fresh(automa="hard")
+    for t in bot.tracks:
+        t["pos"] = 8
+    bot.tr, bot.fresh, bot.deck = 35, True, []
+    bot.deck = [{"name": "Vide", "type": "automated", "tags": [], "cost": 1, "victoryPoints": 1}]
+    bot.res.set(8)
+    bot.take_turn()
+    assert len(g.claimed) == 1 and bot.money == 5 and bot.points()["Cartes"] == 1
+    # limite de générations
+    g, p, bot = fresh(prelude=False)
+    g.generation, g.stage = 19, "production"
+    g.run()
+    assert g.over and g.lost
+    for ext in ({"venus": "both"}, {"colonies": "rules"}, {"turmoil": "rules"}):
+        try:
+            Game(["A"], ext=ext, automa="normal")
+        except ValueError:
+            continue
+        raise AssertionError("mécanique acceptée contre MarsBot")
+
+
 if __name__ == "__main__":
+    automa_rules()
     table_rules()
     turmoil_rules()
     extension_rules()
@@ -245,6 +364,13 @@ if __name__ == "__main__":
         for p in g.players:
             g.score(p)
             played |= {c["name"] for c in p.played}
+    wins = 0
+    for seed in range(n):
+        g = random_game(seed, ["A"], prelude=seed % 5 != 0, map=("Tharsis", "Hellas", "Elysium")[seed % 3],
+                        goals="random" if seed % 4 == 1 else "map", automa=("easy", "normal", "hard", "brutal")[seed % 4],
+                        ext=({}, {"venus": "cards", "colonies": "cards", "promo": "cards"})[seed % 2])
+        wins += not g.lost and g.score(g.humans[0])["total"] > g.score(g.automa)["total"]
+    print(f"{n} parties contre MarsBot terminées, {wins} gagnées en jouant au hasard")
     if n >= 100:
         every = {c["name"] for c in load("extensions")}
         assert len(every & played) > .8 * len(every), sorted(every - played)

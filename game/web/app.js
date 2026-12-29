@@ -429,7 +429,7 @@ const memory = {
 };
 
 /* ---------- journal : chaque entrée dit ce qu'elle a changé ---------- */
-const KIND_ICON = () => ({corp: "🏢", play: "🃏", prelude: "🚀", action: "⚡", sell: "💰", standard: "🏗️", milestone: "🏆",
+const KIND_ICON = () => ({bonus: "🎴", tr: "⬆️", corp: "🏢", play: "🃏", prelude: "🚀", action: "⚡", sell: "💰", standard: "🏗️", milestone: "🏆",
   award: "🥇", colony: ICON.colony, trade: ICON.fleet, government: "🏛️", turmoil: "🗳️", pass: "⏭️", heat: ICON.temperature, greenery: ICON.greenery, city: ICON.city, capital: ICON.city,
   ocean: ICON.ocean, attack: "💥", buy: ICON.card, income: "📈", end: "🏁", info: "ℹ️"});
 const kindIcon = k => KIND_ICON()[k] || ICON.tile;
@@ -548,7 +548,10 @@ function animate(prev) {
   S.players.forEach((p, i) => {
     const old = prev.players[i], panel = $("#side")?.children[i], mine = i === S.viewer;
     const top = mine ? header.querySelector(".myres") : null;
-    Object.keys(RES).forEach((r, j) => {
+    if (p.bot) {
+      const gain = p.res.megacredits - old.res.megacredits;
+      if (gain) show(panel?.querySelector(".botmoney"), gain, resIcon("megacredits"));
+    } else Object.keys(RES).forEach((r, j) => {
       const boxes = [top?.children[j], panel?.querySelector(".res").children[j]];
       for (const [group, html] of [["res", resIcon(r)], ["prod", `<span class="prod">${resIcon(r)}</span>`]]) {
         const n = p[group][r] - old[group][r];
@@ -572,8 +575,16 @@ function celebrate(prev) {
 }
 
 /* ---------- carte de Mars, jalons et récompenses ---------- */
-let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}}, goalData = null, extData = null, picking = null;
+let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}, automa: ""}, goalData = null, extData = null, picking = null;
 try { Object.assign(setup, JSON.parse(memory.get("setup") || "{}")); } catch { /* réglage illisible : valeurs par défaut */ }
+const BOT_LEVELS = [["", "Personne : solo classique"], ["easy", "MarsBot, facile"], ["normal", "MarsBot, normal"], ["hard", "MarsBot, difficile"], ["brutal", "MarsBot, brutal"]];
+const BOT_TEXT = {"": "Terraformez Mars avant la dernière génération.", easy: "Il avance moins vite et vaut 5 de moins dans chaque récompense.",
+  normal: "Un adversaire automatique : faites mieux que son score.", hard: "Ses cartes lui rapportent des points et il vise plus tôt les jalons.", brutal: "Comme difficile, avec une carte de plus à chaque génération."};
+/* MarsBot ne joue que contre un joueur seul. */
+const alone = () => window.MOBILE ? lobby?.players.length === 1 : $("#mode")?.value === "1";
+const withBot = () => alone() && setup.automa ? setup.automa : null;
+/* Contre MarsBot, les extensions n'apportent que leurs cartes. */
+const extNow = () => withBot() ? Object.fromEntries(Object.entries(setup.ext).filter(([, v]) => ["cards", "both"].includes(v)).map(([k]) => [k, "cards"])) : setup.ext;
 const goalCount = () => `Jalons ${setup.milestones.length}/5 · récompenses ${setup.awards.length}/5`;
 function setupHTML() {
   if (!goalData) setTimeout(loadCatalog);
@@ -581,7 +592,8 @@ function setupHTML() {
   let preview = "";
   if (goalData && setup.goals === "map" && setup.map !== "random")
     preview = ["milestones", "awards"].map(k => goalData[k].filter(g => g.map === setup.map).map(g => esc(g.name)).join(", ")).map((t, i) => `<small>${i ? "🥇" : "🏆"} ${t}</small>`).join("");
-  return `<label class="pickrow">Carte de Mars <select onchange="setSetup('map', this.value)">${["Tharsis", "Hellas", "Elysium"].map(m => option(m, m, setup.map)).join("")}${option("random", "Au hasard", setup.map)}</select></label>
+  return `${alone() ? `<label class="pickrow">🤖 Adversaire <select onchange="setSetup('automa', this.value)">${BOT_LEVELS.map(([v, l]) => option(v, l, setup.automa)).join("")}</select></label><small>${BOT_TEXT[setup.automa]}</small>` : ""}
+  <label class="pickrow">Carte de Mars <select onchange="setSetup('map', this.value)">${["Tharsis", "Hellas", "Elysium"].map(m => option(m, m, setup.map)).join("")}${option("random", "Au hasard", setup.map)}</select></label>
   <label class="pickrow">Jalons et récompenses <select onchange="setSetup('goals', this.value)">${option("map", "Ceux de la carte", setup.goals)}${option("random", "Au hasard", setup.goals)}${option("custom", "Je choisis", setup.goals)}</select></label>
   ${extensionsHTML(option)}
   ${setup.goals === "custom" ? `<button class="goalbutton" onclick="openGoals()">${goalCount()}</button>` : preview}`;
@@ -590,18 +602,18 @@ function setupHTML() {
 const EXT = {venus: "Vénus", colonies: "Colonies", turmoil: "Turmoil", promo: "Cartes promo", prelude2: "Prélude 2"};
 function extensionsHTML(option) {
   if (!extData) return "";
-  const has = k => ["rules", "both"].includes(setup.ext[k]);
+  const ext = extNow(), bot = withBot(), has = k => ["rules", "both"].includes(ext[k]);
   const rows = ["venus", "colonies"].map(k => {
-    const n = extData[k], v = setup.ext[k] || "off";
+    const n = extData[k], v = ext[k] || "off";
     const playable = n.cards - (has(k === "venus" ? "colonies" : "venus") ? 0 : n.floaters);
-    return `<label class="pickrow">${ICON[k === "venus" ? "venus" : "colony"]}<span>${EXT[k]}</span><select onchange="setExt('${k}', this.value)">${option("off", "Sans", v)}${option("cards", `Cartes compatibles (${playable})`, v)}${option("rules", `Mécanique et ses cartes (${n.rules})`, v)}${option("both", `Les deux (${n.cards + n.rules})`, v)}</select></label>`;
+    return `<label class="pickrow">${ICON[k === "venus" ? "venus" : "colony"]}<span>${EXT[k]}</span><select onchange="setExt('${k}', this.value)">${option("off", "Sans", v)}${option("cards", `Cartes compatibles (${playable})`, v)}${bot ? "" : option("rules", `Mécanique et ses cartes (${n.rules})`, v) + option("both", `Les deux (${n.cards + n.rules})`, v)}</select></label>`;
   });
-  rows.push(`<label class="pickrow">${ICON.delegate}<span>${EXT.turmoil}</span><select onchange="setExt('turmoil', this.value)">${option("off", "Sans", setup.ext.turmoil || "off")}${option("rules", `Mécanique et ses cartes (${extData.turmoil.rules})`, setup.ext.turmoil)}</select></label>`);
+  if (!bot) rows.push(`<label class="pickrow">${ICON.delegate}<span>${EXT.turmoil}</span><select onchange="setExt('turmoil', this.value)">${option("off", "Sans", setup.ext.turmoil || "off")}${option("rules", `Mécanique et ses cartes (${extData.turmoil.rules})`, setup.ext.turmoil)}</select></label>`);
   const p2 = Object.entries(extData.prelude2.needs).filter(([k]) => k.split("+").every(has)).reduce((n, [, x]) => n + x, 0);
   rows.push(`<label class="pickrow">${ICON.card}<span>${EXT.promo}</span><select onchange="setExt('promo', this.value)">${option("off", "Sans", setup.ext.promo || "off")}${option("cards", `Avec (${extData.promo.cards})`, setup.ext.promo)}</select></label>`,
-    `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", `Avec (${p2})`, setup.ext.prelude2)}</select></label>`);
-  const hints = [];
-  if (setup.ext.prelude2 === "cards" && !p2) hints.push("Les cartes Prélude 2 utilisent toutes la mécanique de Vénus, de Colonies ou de Turmoil : activez-en une.");
+    bot ? "" : `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", `Avec (${p2})`, setup.ext.prelude2)}</select></label>`);
+  const hints = bot ? ["MarsBot ne connaît pas encore les règles de Vénus, de Colonies et de Turmoil : seules leurs cartes compatibles sont proposées."] : [];
+  if (!bot && setup.ext.prelude2 === "cards" && !p2) hints.push("Les cartes Prélude 2 utilisent toutes la mécanique de Vénus, de Colonies ou de Turmoil : activez-en une.");
   return `<div class="exts"><b>Extensions</b><small>Cartes compatibles : elles n'utilisent ni les badges ni les règles de l'extension.</small>${rows.join("")}${hints.map(h => `<small class="hint">${h}</small>`).join("")}</div>`;
 }
 function setExt(key, value) { setSetup("ext", {...setup.ext, [key]: value}); }
@@ -613,7 +625,7 @@ function setSetup(key, value) {
 }
 function setupBody() {
   const custom = {milestones: setup.milestones, awards: setup.awards};
-  return {map: setup.map, ext: setup.ext, goals: setup.goals === "custom" ? custom : setup.goals};
+  return {map: setup.map, ext: extNow(), automa: withBot(), goals: setup.goals === "custom" ? custom : setup.goals};
 }
 function redrawSetup() {
   const mode = $("#mode");
@@ -695,7 +707,7 @@ const TILES = {"Mining Rights": ["Mine", "⛏️"], "Mining Area": ["Mine", "⛏
   "Nuclear Zone": ["Zone nucléaire", "☢️"], "Natural Preserve": ["Réserve naturelle", "🌿"], "Ecological Zone": ["Zone écologique", "🐾"],
   "Industrial Center": ["Centre industriel", "🏭"], "Commercial District": ["Quartier commercial", "🏬"],
   "Restricted Area": ["Zone interdite", "🚫"], "Lava Flows": ["Coulées de lave", "🌋"], "Deimos Down (promo)": ["Cratère de Deimos", "☄️"], "Great Dam (promo)": ["Grand barrage", "🌊"],
-  "Magnetic Field Generators (promo)": ["Générateurs magnétiques", "🧲"], "Capital": ["Capitale", "★"],
+  "Magnetic Field Generators (promo)": ["Générateurs magnétiques", "🧲"], "Capital": ["Capitale", "★"], "Neural Instance": ["Réseau neuronal", "🧠"],
   "Noctis City": ["Noctis", ""], "Lava Tube Settlement": ["Colonie en tunnel de lave", ""], "Urbanized Area": ["Zone urbanisée", ""], "Immigrant City": ["Ville d'immigrants", ""]};
 const TILE_KIND = {ocean: ["Océan", "+2 M€ pour chaque tuile posée à côté."], greenery: ["Forêt", "1 PV, et 1 PV pour chaque ville voisine."],
   city: ["Ville", "1 PV par forêt voisine à la fin de la partie."], capital: ["Capitale", "Compte comme une ville : 1 PV par forêt voisine à la fin de la partie."], special: ["Tuile spéciale", ""]};
@@ -749,7 +761,32 @@ function boardSVG(hot = []) {
 function gauge(label, value, pct, color, cls = "") {
   return `<div class="gauge ${cls}">${label}<b>${value}</b><div class="bar"><i style="width:${pct}%;background:${color}"></i></div></div>`;
 }
+/* Plateau de MarsBot : ses pistes, et ce que déclenche la prochaine case de chacune. */
+function trackIcon(what) {
+  if ([".", "venus", "floater"].includes(what)) return "–";   // Vénus et flotteurs : sans effet sans cette mécanique
+  if (what === "+") return "➜";
+  if (what.startsWith("tr")) return `+${what.slice(2)}<small>NT</small>`;
+  if (what.startsWith(">")) return "➜" + TAG[what.slice(1)];
+  if (what === "milestone") return "🏆";
+  if (what === "award") return "🥇";
+  if (what === "temperature2") return ICON.temperature + "×2";
+  return ICON[what] || "–";
+}
+function botHTML(p, i) {
+  const b = p.bot, sc = Object.entries(p.score).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
+  const tracks = b.tracks.map(t => {
+    const next = t.pos + 1, effect = next > 18 ? "fin" : t.skip.includes(next) ? "–" : trackIcon(t.layout[next]);
+    return `<div class="trk"><span class="tt">${t.tags.map(x => TAG[x]).join("")}</span><div class="bar"><i style="width:${t.pos / 18 * 100}%"></i></div><b>${t.pos}</b><span class="nx" title="Prochaine case">${effect}</span></div>`;
+  }).join("");
+  return `<div class="panel player bot ${S.turn === i && !S.over ? "turn" : ""}" style="--pc:${COLORS[i]}">
+  <div class="name"><span>🤖 MarsBot${S.first === i ? ' <small class="firstp" title="Premier joueur de la génération">1er</small>' : ""}${p.passed ? " (a passé)" : ""}</span><span class="tr">NT ${p.tr}</span></div>
+  <small>Niveau ${b.level} · ${b.left} carte(s) à révéler · <span title="${esc(sc)}">score <b>${p.score.total}</b></span></small>
+  <div class="botmoney">${resIcon("megacredits", p.res.megacredits)}<small>${b.rate} M€ = 1 point en fin de partie</small></div>
+  <div class="tracks"><div class="trk head"><span>Piste</span><span></span><span></span><span>Ensuite</span></div>${tracks}</div>
+  ${b.turn.length ? `<details class="botturn" open><summary>Son dernier tour</summary><ul>${b.turn.map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}</div>`;
+}
 function playerHTML(p, i) {
+  if (p.bot) return botHTML(p, i);
   const res = Object.entries(RES).map(([k, [name, icon]]) => `<div title="${name}">${icon}<b>${p.res[k]}</b><span class="prod" title="Production">${p.prod[k] >= 0 ? "+" : ""}${p.prod[k]}</span></div>`).join("");
   const tags = Object.entries(p.tags).map(([t, n]) => `<span>${TAG[t]}${n}</span>`).join("");
   const sc = Object.entries(p.score).filter(([k]) => k !== "total").map(([k, v]) => `${k} ${v}`).join(" · ");
@@ -861,11 +898,11 @@ function render() {
     const a = findAction("play", "index", i);
     return cardHTML(c, a >= 0 ? "can" : "", a >= 0 ? `onclick="playCard(${a})"` : "");
   }).join("") || "<p>Aucune carte en main.</p>";
-  const tableau = i => S.players[i].played.filter(c => !oneShot(c)).map(c => {
+  const tableau = i => S.players[i].bot ? S.players[i].bot.cards.map(c => cardHTML(c)).join("") || "<p>MarsBot n'a encore révélé aucune carte.</p>" : S.players[i].played.filter(c => !oneShot(c)).map(c => {
     const a = i === S.viewer ? S.actions.findIndex(x => x.type === "card" && x.name === c.name) : -1;
     return cardHTML(c, a >= 0 ? "can" : c.used ? "used" : "", a >= 0 ? `onclick="act(S.actions[${a}])" title="Utiliser l'action"` : "");
   }).join("");
-  const tabs = [["hand", `Main (${S.hand.length})`], ...S.players.map((p, i) => ["p" + i, `Cartes jouées — ${esc(p.name)} (${p.played.length})`])];
+  const tabs = [["hand", `Main (${S.hand.length})`], ...S.players.map((p, i) => ["p" + i, `Cartes jouées — ${esc(p.name)} (${(p.bot ? p.bot.cards : p.played).length})`])];
   const colonies = S.colonies.map(c => `${esc(c.name)} <span class="dot" style="background:${COLORS[c.owner]}"></span>`).join(" ");
   const d = S.decision;
   const oldLog = $("#log");
@@ -902,14 +939,14 @@ function fitHeader() {
 addEventListener("resize", fitHeader);
 
 /* ---------- fin de partie : détail des points et courbes ---------- */
-const ALL_PARTS = ["NT", "Jalons", "Récompenses", "Forêts", "Villes", "Cartes", "Politique"];
-const parts = () => ALL_PARTS.filter(k => k in S.players[0].score);
+const ALL_PARTS = ["NT", "Jalons", "Récompenses", "Forêts", "Villes", "Cartes", "Politique", "Réseau neuronal", "M€"];
+const parts = () => ALL_PARTS.filter(k => S.players.some(p => k in p.score));
 let endTab = "result", endPart = "total", endRes = "megacredits", endAt = null;
 const endSet = (key, v) => { if (key === "tab") { endTab = v; endAt = null; } else if (key === "part") endPart = v; else if (key === "res") endRes = v; else if (endAt === v) return; else endAt = v; renderOverlay(); };
 const who = i => `<span class="dot" style="background:${COLORS[i]}"></span> ${esc(S.players[i].name)}`;
 function resultTable() {
   const best = Math.max(...S.players.map(p => p.score.total));
-  const row = (label, key, cls = "") => `<tr class="${cls}"><th>${label}</th>${S.players.map(p => `<td class="${key === "total" && p.score.total === best ? "best" : ""}">${p.score[key]}</td>`).join("")}</tr>`;
+  const row = (label, key, cls = "") => `<tr class="${cls}"><th>${label}</th>${S.players.map(p => `<td class="${key === "total" && p.score.total === best ? "best" : ""}">${p.score[key] ?? "–"}</td>`).join("")}</tr>`;
   return `<table class="stats"><thead><tr><th></th>${S.players.map((p, i) => `<th>${who(i)}<small>${esc(p.corp || "")}</small></th>`).join("")}</tr></thead>
     <tbody>${parts().map(k => row(k, k)).join("")}${row("Total", "total", "total")}</tbody></table>`;
 }
@@ -943,8 +980,8 @@ function endStats() {
   const tabs = [["result", "Résultat"], ["points", "Points"], ["prod", "Productions"]];
   const chips = (list, key, current) => `<div class="tabs small">${list.map(([k, l]) => `<button class="${k === current ? "on" : ""}" onclick="endSet('${key}','${k}')">${l}</button>`).join("")}</div>`;
   let body = resultTable();
-  if (endTab === "points") body = chips([["total", "Total"], ...parts().map(k => [k, k])], "part", endPart) + curves(p => p.score[endPart]);
-  if (endTab === "prod") body = chips(Object.entries(RES).map(([k, [name, icon]]) => [k, icon + name]), "res", endRes) + curves(p => p.prod[endRes]);
+  if (endTab === "points") body = chips([["total", "Total"], ...parts().map(k => [k, k])], "part", endPart) + curves(p => p.score[endPart] ?? 0);
+  if (endTab === "prod") body = chips(Object.entries(RES).map(([k, [name, icon]]) => [k, icon + name]), "res", endRes) + curves(p => p.prod[endRes]) + (S.players.some(p => p.bot) ? "<p><small>MarsBot ne produit rien : sa courbe montre la position de la piste correspondante.</small></p>" : "");
   return `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === endTab ? "on" : ""}" onclick="endSet('tab','${k}')">${l}</button>`).join("")}</div>${body}`;
 }
 
@@ -962,7 +999,9 @@ function renderOverlay() {
   if (S.over) {
     let title = "Mars n'est pas terraformée : perdu.";
     if (S.won) title = "Mars est terraformée : gagné !";
-    if (!S.solo) {
+    const bot = S.players.find(p => p.bot);
+    if (bot) title = S.lost ? "Mars n'est pas prête à temps : MarsBot gagne." : S.won ? "Vous battez MarsBot !" : S.players[0].score.total === bot.score.total ? "Égalité : MarsBot l'emporte." : "MarsBot gagne.";
+    else if (!S.solo) {
       const key = p => p.score.total * 10000 + p.res.megacredits, best = Math.max(...S.players.map(key));
       const first = S.players.filter(p => key(p) === best);
       title = first.length > 1 ? "Égalité !" : `Victoire de ${esc(first[0].name)}`;
@@ -1054,7 +1093,7 @@ function newGameScreen(cancel) {
   <div id="names" class="opts">${[1, 2, 3, 4, 5].map(i => `<div class="namerow" ${i > 2 ? "hidden" : ""}><button class="swatch" title="Choisir la couleur" style="background:${PALETTE[pcColors[i - 1]][1]}" onclick="pcColor(${i - 1})"></button><input id="n${i}" value="Joueur ${i}" maxlength="20"></div>`).join("")}</div>
   <label><input type="checkbox" id="prelude" checked> Avec les préludes</label>
   <label id="draftrow"><input type="checkbox" id="draft"> Draft des cartes (début et chaque génération)</label>
-  ${setupHTML()}
+  <div id="setupbox" class="opts">${setupHTML()}</div>
   ${banButton()}
   <button class="primary" onclick="start()">Commencer</button><button onclick="loadWindow()">📂 Charger une partie</button><button onclick="location.href='/bluetooth'">📱 Jouer avec des téléphones (Bluetooth)</button>${cancel ? '<button onclick="render()">Annuler</button>' : ""}</div></div>`;
 }
@@ -1062,6 +1101,7 @@ function modeChanged() {
   const n = +$("#mode").value;
   for (let i = 1; i <= 5; i++) $("#n" + i).parentElement.hidden = i > n;
   $("#draftrow").style.display = n > 1 ? "" : "none";
+  $("#setupbox").innerHTML = setupHTML();
 }
 function start() {
   const names = [1, 2, 3, 4, 5].slice(0, +$("#mode").value).map(i => $("#n" + i).value);

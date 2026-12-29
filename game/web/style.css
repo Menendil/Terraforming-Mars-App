@@ -258,3 +258,13 @@ main{display:grid;grid-template-columns:290px minmax(380px,1fr) 280px;align-item
 .area{background:#2e202c;border:1px solid var(--line);border-left:5px solid var(--party);border-radius:10px;padding:7px 9px}.area.ruling{border-color:var(--party)}
 .area>small{color:var(--muted)}.ah{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.ah em{font-size:11px;color:var(--muted)}.ah button{margin-left:auto;padding:4px 9px;font-size:12px;display:inline-flex;align-items:center;gap:4px}.ah .ic{width:15px;height:15px}
 .pawns{display:flex;flex-wrap:wrap;gap:3px;align-items:center;min-height:27px;margin:4px 0}
+
+/* ---------- MarsBot ---------- */
+.botmoney{display:flex;align-items:center;gap:8px;margin:6px 0}
+.trk{display:grid;grid-template-columns:66px 1fr 20px 54px;align-items:center;gap:7px;min-height:26px;font-size:13px}
+.trk.head{min-height:0;color:var(--muted);font-size:11px}.trk.head span:last-child{text-align:center}
+.trk svg{width:20px;height:20px;vertical-align:middle}
+.trk .bar{height:8px;border-radius:4px;background:#2e202c;overflow:hidden}.trk .bar i{display:block;height:100%;background:var(--pc)}
+.trk b{text-align:right}.trk .nx{display:flex;justify-content:center;align-items:center;gap:2px;background:#2e202c;border-radius:8px;min-height:22px;font-weight:700}
+.botturn{margin-top:6px;font-size:13px}.botturn summary{color:var(--muted);cursor:pointer}.botturn ul{margin:4px 0 0;padding-left:18px}
+.banner button{color:var(--text)}

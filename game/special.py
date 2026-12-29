@@ -356,7 +356,7 @@ def virus(g, p, card):
                   lambda q=q, c=c: (g.attacked(p, q), g.add_resource(q, c["name"], -2)))
                  for c in g.holders(q, "Animal", 1) if c["name"] != "Pets"]
         if q.res["plants"]:
-            opts.append((f"{q.name} : -{min(5, q.res['plants'])} plantes",
+            opts.append((f"{q.name} : -{min(5, q.res['plants'])} {'M€' if q.bot else 'plantes'}",
                          lambda q=q: steal(g, p, q, "plants", 5, False)))
     if opts:
         g.later(g.choose, p, "Virus", opts + [("Ne rien faire", lambda: None)], False)

@@ -116,7 +116,7 @@ def academies(g, p, card):
     def draw():
         p.hand += g.draw(3)
         for q in g.players:
-            if q is not p:
+            if q is not p and not q.bot:
                 q.hand += g.draw(1)
     g.later(g.discard_cards, p, 1)
     g.later(draw)
@@ -481,6 +481,8 @@ def cathedral(g, p, card):
         if cell["owner"] is None or cell["owner"] < 0:
             return
         q = g.players[cell["owner"]]
+        if q.bot:
+            return
 
         def buy():
             g.pay(q, 2)

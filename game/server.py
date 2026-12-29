@@ -13,7 +13,7 @@ from pathlib import Path
 
 import bluetooth
 from link import Link
-from view import answer, catalog, check_colors, new_game, replay, state
+from view import answer, automa_level, catalog, check_colors, new_game, player_colors, replay, state
 
 WEB = Path(__file__).parent / "web"
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -58,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def screen():
-        return dict(state(GAME), colors=check_colors(META.get("colors"), len(GAME.players)))
+        return dict(state(GAME), colors=player_colors(META))
 
     def do_GET(self):
         if self.path == "/api/catalog":
@@ -118,6 +118,7 @@ class Handler(BaseHTTPRequestHandler):
                     META = {"seed": random.randrange(2 ** 31), "names": [n for n, _ in seats], "rules": 2,
                             "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
                             "colors": [c for _, c in seats], "ext": body.get("ext") or {},
+                            "automa": automa_level(body, names),
                             "banned": [str(n) for n in body.get("banned", [])],
                             "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
                     GAME, HISTORY = new_game(META), []

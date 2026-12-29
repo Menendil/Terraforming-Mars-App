@@ -51,6 +51,12 @@ la mécanique avec les cartes qui s'en servent, ou les deux. Les cartes promo et
 Seules les cartes projet sont reprises : ni corporations ni préludes. Absent : Self-replicating Robots.
 Turmoil ajoute les partis, les délégués et les événements mondiaux (règle de base : une politique et un bonus par parti).
 
+## MarsBot (extension Automa)
+
+Seul dans le salon, choisissez MarsBot comme adversaire, en facile, normal, difficile ou brutal. Il suit le livret officiel
+sur les cartes Tharsis, Hellas et Elysium, sans ses corporations. Les règles de Vénus, de Colonies et de Turmoil ne sont pas
+encore gérées contre lui : seules les cartes compatibles s'ajoutent.
+
 ## Contenu
 
 - `game/` : règles et cartes (Python, JSON), interface (`web/`), protocole multijoueur (`host.py`).

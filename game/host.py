@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import engine
-from view import PALETTE, answer, catalog, check_colors, new_game, replay, state
+from view import PALETTE, answer, automa_level, catalog, check_colors, new_game, player_colors, replay, state
 
 LOCAL = "local"
 MAX_PLAYERS = 5
@@ -76,7 +76,7 @@ class Host:
         data = state(self.game, seat)
         data.update(move=self.seats[seat]["moves"], host=conn == LOCAL, offline=offline,
                     waiting=list(dict.fromkeys(pending)), mine=self.seats_of(conn),
-                    colors=check_colors(self.meta.get("colors"), len(self.seats)))
+                    colors=player_colors(self.meta))
         self.send(conn, "state", data=data)
 
     # ---------------------------------------------------------------- réception
@@ -186,6 +186,7 @@ class Host:
             random.shuffle(seats)  # l'ordre du tour est tiré au sort : l'hôte n'est pas toujours premier
             self.meta = {"seed": random.randrange(2 ** 31), "names": [n for _, n, _ in seats], "parallel": True,
                          "colors": [c for _, _, c in seats], "rules": 2, "ext": body.get("ext") or {},
+                         "automa": automa_level(body, names),
                          "prelude": bool(body.get("prelude", True)),
                          "draft": bool(body.get("draft")) and len(names) > 1,
                          "banned": [str(n) for n in body.get("banned", [])],

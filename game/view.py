@@ -1,5 +1,6 @@
 """Ce que l'interface reçoit, et le rejeu d'une sauvegarde."""
 import texts
+from automa import LEVELS
 from engine import AWARD_COSTS, COLONIES, FR, MECHANICS, STANDARDS, Game, load, special_actions
 
 
@@ -16,11 +17,25 @@ def check_colors(colors, count):
     return colors
 
 
+def player_colors(meta):
+    """Couleurs des joueurs, et de MarsBot s'il joue : un gris, ou un ton qui tranche avec celui du joueur."""
+    colors = check_colors(meta.get("colors"), len(meta["names"]))
+    return colors + [0 if colors[0] in (7, 13) else 13] if meta.get("automa") else colors
+
+
+def automa_level(body, names):
+    """Niveau de MarsBot demandé, ou None. Il ne joue que contre un joueur seul."""
+    level = body.get("automa")
+    if level and (level not in LEVELS or len(names) != 1):
+        raise ValueError("MarsBot joue contre un seul joueur")
+    return level or None
+
+
 def new_game(meta):
     return Game(meta["names"], seed=meta["seed"], prelude=meta["prelude"], draft=meta["draft"],
                 parallel=meta.get("parallel", False), banned=meta.get("banned", ()),
                 map=meta.get("map", "Tharsis"), goals=meta.get("goals", "map"), ext=meta.get("ext"),
-                rules=meta.get("rules", 1))
+                rules=meta.get("rules", 1), automa=meta.get("automa"))
 
 
 def replay(data):
@@ -117,9 +132,10 @@ def state(g, seat=None):
         players.append({
             "name": p.name, "tr": p.tr, "res": p.res, "prod": p.prod, "passed": p.passed,
             "values": g.values(p), "handCount": len(p.hand),
+            "bot": dict(p.view(), cards=[card_view(g, c) for c in p.cards]) if p.bot else None,
             "corpCard": card_view(g, p.corp, p) if p.corp else None, "corp": p.corp["name"] if p.corp else None,
             "played": [card_view(g, c, p) for c in p.played],
-            "tags": {t: p.tags(t) for t in texts.TAGS if p.tags(t)},
+            "tags": {} if p.bot else {t: p.tags(t) for t in texts.TAGS if p.tags(t)},
             "score": g.score(p), "plantCost": g.plant_cost(p),
             "fleets": p.fleets - p.trades, "floaters": g.floaters(p)})
     return {
@@ -133,7 +149,8 @@ def state(g, seat=None):
         "order": turn_order(g, turn.index), "first": g.first, "deck": len(g.deck), "discard": len(g.discard),
         "tradeCosts": g.trade_costs(viewer) if g.with_colonies else {},
         "active": g.active, "viewer": viewer.index, "turn": turn.index, "over": g.over, "stage": g.stage,
-        "won": g.over and g.solo and g.terraformed(),
+        "won": g.over and (g.score(g.players[0])["total"] > g.score(g.automa)["total"] and not g.lost if g.automa
+                           else g.solo and g.terraformed()), "lost": g.lost,
         "players": players, "hand": [card_view(g, c, viewer) for c in viewer.hand],
         "cells": [{k: c.get(k) for k in ("id", "row", "x", "kind", "bonus", "tile", "owner",
                                          "claimed", "reserved", "card", "nomads", "cathedral")} for c in g.cells.values()],

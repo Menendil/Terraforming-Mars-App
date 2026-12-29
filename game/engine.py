@@ -86,6 +86,8 @@ class Decision:
 
 
 class Player:
+    bot = False  # vrai pour MarsBot (automa.py)
+
     def __init__(self, game, index, name):
         self.game, self.index, self.name = game, index, name
         self.res = dict.fromkeys(RES, 0)
@@ -129,16 +131,19 @@ class Player:
 
 class Game:
     def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=(),
-                 map="Tharsis", goals="map", ext=None, rules=2):
-        """rules : version des règles, pour rejouer les anciennes sauvegardes (1 = avant la 1.6)."""
+                 map="Tharsis", goals="map", ext=None, rules=2, automa=None):
+        """automa : niveau de MarsBot pour une partie à un joueur contre lui, ou None.
+        rules : version des règles, pour rejouer les anciennes sauvegardes (1 = avant la 1.6)."""
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
         self.parallel = parallel  # un écran par joueur : les choix indépendants se font en même temps
         self.rng = random.Random(seed)
         self.players = [Player(self, i, n) for i, n in enumerate(players)]
-        self.solo = len(self.players) == 1
+        self.solo = len(self.players) == 1 and not automa
+        self.humans = list(self.players)
+        self.automa = None
         self.prelude = prelude
-        self.draft = draft and not self.solo
+        self.draft = draft and len(self.players) > 1
         maps = {m["name"]: m for m in load("maps")}
         chance = random.Random(f"mise-en-place {seed}")  # à part : ne change pas la pioche
         if map == "random":
@@ -161,6 +166,8 @@ class Game:
         ext = ext or {}
         if any(v not in ("off", "cards", "rules", "both") for v in ext.values()):
             raise ValueError("Réglage d'extension inconnu")
+        if automa and any(ext.get(m) in ("rules", "both") for m in MECHANICS):
+            raise ValueError("MarsBot ne connaît pas encore les règles de Vénus, de Colonies ni de Turmoil")
         self.rules = rules
         self.with_venus, self.with_colonies, with_turmoil = (ext.get(m) in ("rules", "both") for m in MECHANICS)
         self.government = False      # phase du gouvernement mondial : ni NT ni bonus
@@ -198,12 +205,17 @@ class Game:
                                  (len(preludes), 4 * n if prelude else 0, "préludes")):
             if have < need:
                 raise ValueError(f"Trop de cartes bannies : il faut au moins {need} {what}")
+        if automa:
+            self.automa = automa_module().Bot(self, 1, automa)
+            self.players.append(self.automa)
         self.prelude_deck = self.rng.sample(preludes, len(preludes)) if prelude else []
         self.generation = 1
         self.last_generation = (12 if prelude else 14) if self.solo else None
+        if automa:  # au-delà, MarsBot gagne d'office
+            self.last_generation = 17 if prelude else 19
         self.first = 0
         self.active = 0
-        self.over = False
+        self.over = self.lost = False  # lost : contre MarsBot, plus de générations
         self.stage = "setup"
         self.stats = []        # relevés pour les courbes de fin de partie : un au départ, puis un par génération
         self.log = []          # journal : une entrée par action, avec ce qu'elle a changé
@@ -311,7 +323,9 @@ class Game:
                  lambda chosen: chosen[0]["run"]())
 
     def snapshot(self):
-        players = [{"res": dict(p.res), "prod": dict(p.prod), "tr": p.tr, "cards": len(p.hand)}
+        nothing = dict.fromkeys(RES, 0)  # MarsBot n'a que des M€ ; ses pistes ne sont pas des productions
+        players = [{"res": dict(nothing, megacredits=p.money) if p.bot else dict(p.res),
+                    "prod": nothing if p.bot else dict(p.prod), "tr": p.tr, "cards": len(p.hand)}
                    for p in self.players]
         world = {k: getattr(self, k) for k in LIMITS}
         return players, world, {c["id"]: c["tile"] for c in self.cells.values()}
@@ -352,9 +366,11 @@ class Game:
             self.neutral_tiles()
         offers = [([self.corp_deck.pop(), self.corp_deck.pop()],
                    [self.prelude_deck.pop() for _ in range(4)] if self.prelude else [])
-                  for _ in self.players]
+                  for _ in self.humans]
         if not self.draft:
-            self.initial_choices(offers, [self.draw(10) for _ in self.players])
+            self.initial_choices(offers, [self.draw(10) for _ in self.humans])
+            if self.automa:
+                self.automa.deal()
         else:  # deux paquets de 5 cartes, draftés l'un après l'autre
             refs = [corps + preludes for corps, preludes in offers]
 
@@ -399,7 +415,7 @@ class Game:
                          lambda s: chosen[p.index].update(preludes=[o["card"] for o in s]),
                          2, 2, kind="cards", refs=cards, parallel=self.parallel, step="preludes")
 
-        rows = list(zip(self.players, offers, hands))
+        rows = list(zip(self.humans, offers, hands))
         if self.parallel:  # tout le monde choisit en même temps
             for p, (corps, _), cards in rows:
                 corporation(p, corps, cards)
@@ -435,7 +451,7 @@ class Game:
                  parallel=self.parallel)
 
     def start_corporations(self, chosen):
-        for p in self.players:
+        for p in self.humans:
             corp = chosen[p.index]["corp"]
             p.corp, p.preview = corp, []
             self.note(f"{p.name} joue {corp['name']}", p, "corp", corp["name"])
@@ -444,7 +460,7 @@ class Game:
             p.res["megacredits"] -= 3 * len(chosen[p.index]["cards"])
             self.later(self.put_in_play, p, corp)
             self.later(self.corp_first_action, p, corp)
-        for p in self.players:
+        for p in self.humans:
             for card in chosen[p.index].get("preludes", []):
                 self.later(self.play_prelude, p, card)
         if self.solo and self.with_colonies:  # solo : production M€ -2 et une tuile colonie en moins
@@ -548,7 +564,7 @@ class Game:
 
         def free(c):
             # Case « océan à 6 M€ » (Hellas) : il faut pouvoir payer.
-            if p and "ocean" in c["bonus"] and self.oceans < 9 and self.money(p) < 6:
+            if p and not p.bot and "ocean" in c["bonus"] and self.oceans < 9 and self.money(p) < 6:
                 return False
             return (c["tile"] is None and not c.get("reserved") and not c.get("nomads")
                     and c["claimed"] in (None, index))
@@ -584,6 +600,9 @@ class Game:
 
     def place_ocean(self, p, where="ocean", after=None, first_player=False):
         if self.oceans >= 9:
+            return
+        if p.bot:
+            p.tile("ocean")
             return
         self.place(p, "ocean", self.spaces_for(p, where), "Posez un océan", after,
                    self.players[self.first] if first_player else None)
@@ -621,6 +640,9 @@ class Game:
             self.raise_global(p, "oxygen", 1)
 
     def cell_bonus(self, p, cell, covered=False, seaside=True):
+        if p.bot:
+            p.cell_bonus(cell)
+            return
         for b in [] if covered else cell["bonus"]:
             if self.stage == "final_greenery":
                 p.res["plants"] += b == "plants"
@@ -729,10 +751,18 @@ class Game:
                     p.res["megacredits"] += 3
             if name == "temperature":
                 if value in (-24, -20) and not self.government:
-                    p.prod["heat"] += 1
+                    if p.bot:
+                        p.gain(2)
+                    else:
+                        p.prod["heat"] += 1
                 if value == 0:
-                    self.later(self.place_ocean, p)
+                    if p.bot:
+                        p.tile("ocean") or p.fail()
+                    else:
+                        self.later(self.place_ocean, p)
             if name == "oxygen" and value == 8:
+                if p.bot and self.temperature >= 8:
+                    p.fail()
                 self.raise_global(p, "temperature", 1)
 
     def terraformed(self):
@@ -906,7 +936,7 @@ class Game:
         if self.solo:
             return [None]
         floor = -5 if res == "megacredits" else 0
-        return [q for q in self.players if q.prod[res] - n >= floor]
+        return [q for q in self.players if q.prod[res] - n >= (0 if q.bot else floor)]
 
     def decrease_production(self, p, res, n, steal=False):
         def hit(q):
@@ -924,13 +954,19 @@ class Game:
 
     def remove_plants(self, p, n):
         def hit(q):
+            if q.bot:  # ses ressources sont toutes des M€
+                self.note(f"MarsBot perd {min(n, q.money)} M€", q, "attack")
+                self.attacked(p, q)
+                self.plants_removed = True
+                q.res["plants"] -= n
+                return
             lost = min(n, q.res["plants"])
             q.res["plants"] -= lost
             if q is not p:
                 self.attacked(p, q)
                 self.plants_removed = True
             self.note(f"{q.name} perd {lost} plantes", q, "attack")
-        options = [(f"{q.name} : -{min(n, q.res['plants'])} plantes", lambda q=q: hit(q))
+        options = [(f"{q.name} : -{min(n, q.res['plants'])} {'M€' if q.bot else 'plantes'}", lambda q=q: hit(q))
                    for q in self.plant_targets(p) if q is not p]
         if options:
             self.choose(p, "Retirer des plantes ?", options + [("Ne rien retirer", lambda: None)])
@@ -1299,6 +1335,9 @@ class Game:
 
     # ------------------------------------------------------- jalons, récompenses
     def measure(self, p, counter):
+        return p.strength(counter) if p.bot else self.measure_board(p, counter)
+
+    def measure_board(self, p, counter):
         kind, _, arg = counter.partition(":")
         if kind == "tag":
             return p.tags(arg, wild=self.stage == "actions" and p.index == self.active)
@@ -1460,7 +1499,15 @@ class Game:
             self.start_turn()
         elif self.stage == "actions":
             p = self.players[self.active]
-            if p.first_actions:
+            if p.bot:
+                if p.actions_done or p.passed:
+                    self.next_turn()
+                    if self.stage == "actions":
+                        self.start_turn()
+                else:
+                    p.actions_done = 1
+                    self._collect(p.take_turn)
+            elif p.first_actions:
                 self.start_turn()
             elif p.actions_done >= 2 and not self.solo:
                 self.next_turn()
@@ -1489,6 +1536,9 @@ class Game:
         self.record(str(self.generation))
         self.note("Derniers revenus" if end else f"— Génération {self.generation + 1} : revenus —", kind="income")
         for p in self.players:
+            if p.bot:
+                p.passed, p.actions_done = False, 0
+                continue
             kept, p.keep_energy = min(p.keep_energy or 0, p.res["energy"]), None
             p.res["heat"] += p.res["energy"] - kept
             p.res["energy"] = kept
@@ -1501,7 +1551,12 @@ class Game:
         if end:
             self.stage = "final_greenery"
             for i in range(len(self.players)):
-                self.later(self.final_greenery, self.players[(self.first + i) % len(self.players)])
+                p = self.players[(self.first + i) % len(self.players)]
+                self.later(p.final_greeneries) if p.bot else self.later(self.final_greenery, p)
+            return
+        if self.automa and self.generation == self.last_generation:
+            self.lost = True  # Mars n'est pas prête à temps
+            self.finish()
             return
         if self.with_venus or self.with_colonies or self.turmoil:
             self.stage = "solar"
@@ -1645,7 +1700,10 @@ class Game:
         self.generation += 1
         self.first = (self.first + 1) % len(self.players)
         self.stage = "research"
-        order = [self.players[(self.first + i) % len(self.players)] for i in range(len(self.players))]
+        if self.automa:
+            self.automa.deal()
+        order = [self.players[(self.first + i) % len(self.players)] for i in range(len(self.players))
+                 if not self.players[(self.first + i) % len(self.players)].bot]
 
         def buy(hands=None):
             for p in order:
@@ -1696,6 +1754,8 @@ class Game:
 
     def finish(self):
         self.over = True
+        if self.automa:
+            self.active = self.humans[0].index  # l'écran reste celui du joueur
         self.record("Fin")
         self.note("Fin de la partie", kind="end")
 
@@ -1732,6 +1792,10 @@ class Game:
                  "Récompenses": 0,
                  "Forêts": self.greeneries(p.index), "Villes": 0,
                  "Cartes": sum(self.card_points(p, c) for c in p.played)}
+        if p.bot:
+            own = p.points()
+            parts["Cartes"] += own.pop("Cartes")
+            parts.update(own)
         if self.vermin:
             parts["Cartes"] -= self.cities(p.index)
         for c in self.cells.values():
@@ -1759,6 +1823,11 @@ def extensions():
 def turmoil():
     import special  # noqa: F401  (chargé d'abord : turmoil.py complète ses tables)
     import turmoil as module
+    return module
+
+
+def automa_module():
+    import automa as module
     return module
 
 
