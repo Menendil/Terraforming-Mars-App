@@ -61,7 +61,7 @@ def every_card(players, seed):
     """Force chaque carte en jeu dans une partie bien remplie."""
     rng = random.Random(seed)
     failed = []
-    for card in load("cartes") + load("extensions") + load("preludes") + load("corporations"):
+    for card in load("cartes") + load("extensions") + load("preludes") + load("corporations") + load("prelude2"):
         g = Game(players, seed=seed, ext=ALL)
         while g.pending():
             choose_randomly(g, rng)
@@ -180,6 +180,156 @@ def table_rules():
     g.deck, g.discard = [{"name": "x"}], [{"name": "y"}]
     assert [c["name"] for c in g.draw(1)] == ["x"] and len(g.discard) == 1
     assert [c["name"] for c in g.draw(1)] == ["y"]  # la défausse ne revient que pioche épuisée
+
+
+def prelude2_rules():
+    """Corporations et préludes de Prélude 2 : une vérification par carte."""
+    new = {c["name"]: c for c in load("prelude2")}
+    pool = {c["name"]: c for c in load("cartes")}
+
+    def fresh(*names, players=("A", "B"), **kw):
+        g = Game(list(players), seed=6, **kw)
+        rng = random.Random(6)
+        while g.pending():
+            choose_randomly(g, rng)
+        p = g.players[g.active]
+        p.played, p.hand, p.actions_done = [], g.draw(5), 0
+        p.res.update({r: 0 for r in p.res})
+        dict.update(p.prod, {r: 0 for r in p.prod})
+        g.temperature, g.oxygen, g.oceans = -30, 0, 0
+        for n in names:
+            put(g, p, new[n])
+        return g, p
+
+    def put(g, p, card, *picks):
+        g._collect(lambda: g.put_in_play(p, card))
+        g.run()
+        for i in picks:
+            g.answer(i if isinstance(i, list) else [i])
+
+    def pick(g, text):
+        g.answer([next(i for i, o in enumerate(g.pending().options) if text in o["label"])])
+
+    # sans l'option, rien ; avec, 5 corporations et 15 préludes ; pas de Recession contre MarsBot
+    from engine import starters
+    on = {"prelude2": "cards"}
+    assert len(starters("corporation", on, 3)) - len(starters("corporation", {}, 3)) == 5
+    assert len(starters("prelude", on, 3)) - len(starters("prelude", {}, 3)) == 15
+    assert len(starters("prelude", on, 2)) == len(starters("prelude", {}, 3))
+    assert len(starters("prelude", on, 3, "normal")) - len(starters("prelude", {}, 3)) == 14
+    g, p = fresh("Nirgal Enterprises")
+    g.claimed, g.funded, p.tr = {}, {}, 35
+    g.act({"type": "milestone", "index": 0})
+    g.act({"type": "award", "index": 0})
+    assert p.res["megacredits"] == 0 and len(g.claimed) == len(g.funded) == 1
+    g, p = fresh("Palladin Shipping")
+    put(g, p, pool["Comet"])  # l'océan se pose avant les réactions
+    while g.pending():
+        choose_randomly(g, random.Random(1))
+    assert p.res["titanium"] == 6
+    g, p = fresh("Sagitta Frontier Services")
+    assert p.res["megacredits"] == 4 and not p.hand[-1]["tags"] and p.hand[-1]["type"] != "event"
+    put(g, p, pool["Mine"])  # un seul badge
+    assert p.res["megacredits"] == 5
+    g, p = fresh("Ecotec")
+    assert p.res["plants"] == 2 and p.prod["plants"] == 1
+    g, p = fresh("Spire")
+    assert p.resources["Spire"] == 1
+    p.resources["Spire"], p.res["megacredits"] = 4, 10
+    assert not g.can_standard(p, "city") and g.can_standard(p, "asteroid") and g.can_standard(p, "aquifer")
+    g.act({"type": "standard", "key": "asteroid"})
+    assert [o["label"][0] for o in g.pending().options] == ["2", "3", "4"]
+    pick(g, "3 science")
+    assert (p.resources["Spire"], p.res["megacredits"], g.temperature) == (1, 2, -28)
+    g, p = fresh("Applied Science", "Floating Trade Hub")
+    g.act({"type": "card", "name": "Applied Science"})
+    pick(g, "titane")
+    assert p.resources["Applied Science"] == 5 and p.res["titanium"] == 1
+    p.resources["Floating Trade Hub"] = 3
+    g.act({"type": "card", "name": "Floating Trade Hub"})
+    pick(g, "Retirer 3")
+    pick(g, "acier")
+    assert p.res["steel"] == 3 and p.resources["Floating Trade Hub"] == 0
+    g, p = fresh("Board of Directors")
+    p.res["megacredits"], size, top = 12, len(g.prelude_deck), g.prelude_deck[-1]
+    g.act({"type": "card", "name": "Board of Directors"})
+    g.answer([])
+    assert p.resources["Board of Directors"] == 4 and g.prelude_deck[0] is top and len(g.prelude_deck) == size
+    g, p = fresh("Board of Directors")
+    p.res["megacredits"] = 12
+    g.prelude_deck.append(next(c for c in load("preludes") if c["name"] == "Donation"))
+    g.act({"type": "card", "name": "Board of Directors"})
+    g.answer([0])
+    assert p.resources["Board of Directors"] == 3 and p.res["megacredits"] == 21 and p.has("Donation")
+    g, p = fresh()
+    put(g, p, new["Focused Organization"], 1)
+    assert len(p.hand) == 6 and p.res["steel"] == 1
+    g.act({"type": "card", "name": "Focused Organization"})
+    g.answer([0])
+    pick(g, "chaleur")
+    assert len(p.hand) == 6 and p.res["steel"] == 0 and p.res["heat"] == 1
+    g, p = fresh()
+    dict.update(p.prod, megacredits=-3, steel=2)
+    assert not g.can_play(p, new["Industrial Complex"], free_cost=True)
+    p.res["megacredits"] = 20
+    g._collect(lambda: g.play_prelude(p, new["Industrial Complex"]))
+    g.run()
+    assert p.res["megacredits"] == 2 and list(p.prod.values()) == [1, 2, 1, 1, 1, 1]
+    g, p = fresh("Main Belt Asteroids")
+    g.act({"type": "card", "name": "Main Belt Asteroids"})
+    assert p.resources["Main Belt Asteroids"] == p.res["titanium"] == 1
+    g, p = fresh("Nobel Prize")
+    assert all(c["requirements"] for c in p.hand[-2:]) and g.card_points(p, new["Nobel Prize"]) == 2
+    g, p = fresh()
+    tr, p.tr_blocked = p.tr, False
+    put(g, p, new["Preservation Program"])
+    assert p.tr == tr + 4  # joué pendant la phase d'action : son premier NT est perdu
+    g.raise_tr(p, 1)
+    assert p.tr == tr + 5
+    p.tr_blocked, p.tr_raised = False, False
+    g.raise_tr(p, 1)
+    assert p.tr == tr + 5 and not p.tr_raised
+    g, p = fresh()
+    put(g, p, new["Project Eden"])
+    pick(g, "3 cartes")
+    g.answer([0, 1, 2])
+    for what in ("océan", "ville"):
+        pick(g, what)
+        g.answer([0])
+    if g.pending().kind == "choice":
+        pick(g, "forêt")
+    g.answer([0])
+    assert len(p.hand) >= 2 and g.oceans == 1 and g.oxygen == 1 and not g.queue
+    g, p = fresh()
+    q = g.players[1 - p.index]
+    q.res["megacredits"] = 3
+    before = q.prod["megacredits"]
+    put(g, p, new["Recession"])
+    assert p.res["megacredits"] == 10 and q.res["megacredits"] == 0 and q.prod["megacredits"] == before - 1
+    dict.update(q.prod, megacredits=-5)
+    assert not g.can_play(p, new["Recession"], free_cost=True)
+    g, p = fresh("Soil Bacteria")
+    assert p.res["plants"] == 4 and all("microbe" in c["tags"] for c in p.hand[-2:])
+    g, p = fresh("Space Lanes")
+    assert p.res["titanium"] == 3
+    for card in ({"cost": 9, "tags": ["earth", "jovian"]}, {"cost": 9, "tags": ["jovian", "jovian"]}):
+        assert g.cost(p, dict(card, name="x")) == 5
+    assert g.cost(p, {"name": "x", "cost": 9, "tags": ["space"]}) == 9
+    g, p = fresh("Suitable Infrastructure")
+    p.res["megacredits"], p.actions_done = 22, 0
+    g.act({"type": "standard", "key": "power"})
+    assert p.res["megacredits"] == 13
+    g.act({"type": "standard", "key": "power"})
+    assert p.res["megacredits"] == 4  # une fois par action
+    g, p = fresh("Terraforming Deal")
+    g.raise_tr(p, 3)
+    assert p.res["megacredits"] == 6
+    g, p = fresh("World Government Advisor")
+    tr = p.tr
+    g.act({"type": "card", "name": "World Government Advisor"})
+    assert len(g.pending().options) == 3
+    pick(g, "température")
+    assert g.temperature == -28 and p.tr == tr and not g.government
 
 
 def turmoil_rules():
@@ -347,6 +497,7 @@ def automa_rules():
 
 if __name__ == "__main__":
     automa_rules()
+    prelude2_rules()
     table_rules()
     turmoil_rules()
     extension_rules()
@@ -368,10 +519,12 @@ if __name__ == "__main__":
     for seed in range(n):
         g = random_game(seed, ["A"], prelude=seed % 5 != 0, map=("Tharsis", "Hellas", "Elysium")[seed % 3],
                         goals="random" if seed % 4 == 1 else "map", automa=("easy", "normal", "hard", "brutal")[seed % 4],
-                        ext=({}, {"venus": "cards", "colonies": "cards", "promo": "cards"})[seed % 2])
+                        ext=({}, {"venus": "cards", "colonies": "cards", "promo": "cards", "prelude2": "cards"})[seed % 2])
         wins += not g.lost and g.score(g.humans[0])["total"] > g.score(g.automa)["total"]
     print(f"{n} parties contre MarsBot terminées, {wins} gagnées en jouant au hasard")
     if n >= 100:
         every = {c["name"] for c in load("extensions")}
+        extra = {c["name"] for c in load("prelude2")}
+        assert len(extra & played) > .8 * len(extra), sorted(extra - played)
         assert len(every & played) > .8 * len(every), sorted(every - played)
     print(f"{n} parties aléatoires terminées, {len(played)} cartes différentes jouées")

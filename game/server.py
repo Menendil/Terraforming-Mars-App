@@ -115,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
                     names = [str(n)[:20] or f"Joueur {i + 1}" for i, n in enumerate(body["names"])][:5]
                     colors = check_colors(body.get("colors"), len(names))
                     seats = random.sample(list(zip(names, colors)), len(names))  # ordre du tour tiré au sort
-                    META = {"seed": random.randrange(2 ** 31), "names": [n for n, _ in seats], "rules": 2,
+                    META = {"seed": random.randrange(2 ** 31), "names": [n for n, _ in seats], "rules": 3,
                             "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
                             "colors": [c for _, c in seats], "ext": body.get("ext") or {},
                             "automa": automa_level(body, names),

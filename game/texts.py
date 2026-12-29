@@ -1,5 +1,5 @@
 """Texte français des cartes, généré à partir du JSON (marche aussi pour les cartes custom)."""
-from engine import FR, LIMITS
+from engine import FR, LIMITS, discounts
 
 TYPES = {"animal": "animaux", "microbe": "microbes", "science": "science", "fighter": "chasseurs",
          "floater": "flotteurs", "asteroid": "astéroïdes", "disease": "maladies", "graphene": "graphènes", "camp": "camps"}
@@ -282,6 +282,28 @@ SPECIAL = {
     "Venus Shuttles": "Action : 12 M€ (-1 par badge Vénus) → Vénus +2 %.",
     "Venus Trade Hub": "Effet : +3 M€ à chacun de vos commerces.",
     "Unexpected Application": "Défaussez 1 carte.",
+    "Nirgal Enterprises": "Effet : jalons et récompenses sont gratuits pour vous.",
+    "Palladin Shipping": "Effet : +1 titane par événement espace joué.",
+    "Sagitta Frontier Services": "Piochez 1 carte sans badge. Effet : +4 M€ par carte sans badge jouée, celle-ci comprise, "
+                                 "et +1 M€ par carte à 1 seul badge.",
+    "Ecotec": "Effet : par badge plante, microbe ou animal joué, ceux-ci compris, +1 plante ou +1 microbe sur une carte.",
+    "Spire": "Première action : piochez 4 cartes, puis défaussez-en 3. Effet : +1 science ici par carte à 2 badges ou plus "
+             "jouée, celle-ci comprise. Une science vaut 2 M€ pour un projet standard.",
+    "Applied Science": "Action : 1 science d'ici → 1 ressource standard OU +1 ressource sur une autre carte qui en a déjà.",
+    "Board of Directors": "Action : piochez 1 prélude. Défaussez-le, ou jouez-le pour 12 M€ et 1 ressource d'ici.",
+    "Floating Trade Hub": "Action : +2 flotteurs sur une carte OU retirez X flotteurs d'ici : X fois la même ressource standard.",
+    "Focused Organization": "Gagnez 1 ressource standard. Action : défaussez 1 carte et 1 ressource standard : "
+                            "piochez 1 carte et gagnez 1 ressource standard.",
+    "Industrial Complex": "Vos productions inférieures à 1 passent à 1.",
+    "Main Belt Asteroids": "Effet : +1 titane par astéroïde ajouté ici.",
+    "Nobel Prize": "Piochez 2 cartes à prérequis.",
+    "Preservation Program": "Effet : à chaque génération, le premier NT gagné pendant la phase d'action est perdu.",
+    "Project Eden": "Posez un océan, une ville et une forêt. Défaussez 3 cartes.",
+    "Recession": "Chaque adversaire perd 5 M€ et 1 production de M€.",
+    "Soil Bacteria": "Effet : +1 plante par badge plante ou microbe joué, celui-ci compris.",
+    "Suitable Infrastructure": "Effet : +2 M€ à chaque action qui augmente vos productions.",
+    "Terraforming Deal": "Effet : +2 M€ par NT gagné.",
+    "World Government Advisor": "Action : faites progresser un paramètre global, sans NT ni bonus.",
     "Red Appeasement": "Personne d'autre ne doit avoir passé. Compte comme passer : votre génération s'arrête.",
     "Special Permit": "Volez 4 plantes à un joueur.",
     "Frontier Town": "Production énergie -1. Posez une ville : le bonus de la case compte 3 fois.",
@@ -344,8 +366,7 @@ def card_text(card):
             {k: v for k, v in card["firstAction"].items() if k != "text"}))
     if "action" in card:
         parts.append(action_text(card))
-    d = card.get("cardDiscount")
-    if d:
+    for d in discounts(card):
         tag = f" à badge {TAGS[d['tag']]}" if d.get("tag") else ""
         parts.append(f"Vos cartes{tag} coûtent {d['amount']} M€ de moins")
     if card["name"] in SPECIAL:

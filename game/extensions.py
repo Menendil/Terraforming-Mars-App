@@ -19,6 +19,7 @@ def on_card_played(g, owner, card):
     for name, tag in (("Venusian Animals", "science"), ("Carbon Nanosystems", "science"), ("Martian Zoo", "earth")):
         if owner.has(name) and tags.count(tag):
             g.add_resource(owner, name, tags.count(tag))
+    prelude2_reactions(g, owner, card, tags)
     if owner.has("GMO Contract"):
         owner.res["megacredits"] += 2 * sum(t in ("plant", "animal", "microbe") for t in tags)
     if project and card.get("cost", 0) >= 20:
@@ -43,6 +44,8 @@ def on_resource(g, p, name, n):
         p.res["megacredits"] += n
     if kind == "Animal" and p.has("Meat Industry"):
         p.res["megacredits"] += 2 * n
+    if name == "Main Belt Asteroids":
+        p.res["titanium"] += n
     if name == "Vermin" and p.resources[name] >= 10:
         g.vermin = True
 
@@ -608,3 +611,144 @@ def can_ship(g, p, card):
 def ship(g, p, card):
     p.res["plants"] = max(0, p.res["plants"] - 3)
     p.res["steel"] = max(0, p.res["steel"] - 3)
+
+
+# ------------------------------------------------------------ Prélude 2 : corporations et préludes (data/prelude2.json)
+STOCK = {"megacredits": "1 M€", "steel": "1 acier", "titanium": "1 titane", "plants": "1 plante", "energy": "1 énergie",
+         "heat": "1 chaleur"}
+
+
+def prelude2_reactions(g, p, card, tags):
+    count = len([t for t in tags if t != "wild"]) + (card["type"] == "event")
+    bio = sum(t in ("plant", "microbe", "animal") for t in tags)
+    if p.has("Palladin Shipping") and card["type"] == "event" and "space" in tags:
+        p.res["titanium"] += 1
+    if p.has("Sagitta Frontier Services"):
+        p.res["megacredits"] += {0: 4, 1: 1}.get(count, 0)
+    if p.has("Spire") and len(tags) + (card["type"] == "event") >= 2:
+        g.add_resource(p, "Spire", 1)
+    if p.has("Soil Bacteria"):
+        p.res["plants"] += tags.count("plant") + tags.count("microbe")
+    if p.has("Ecotec"):
+        for _ in range(bio):
+            g.later(lambda: g.choose(p, "Ecotec", [("Gagner 1 plante", gain(p, "plants", 1))]
+                                     + options_resources(g, p, "Microbe", 1)))
+
+
+def any_stock(g, p, n=1):
+    g.choose(p, "Quelle ressource gagner ?",
+             [(t.replace("1", str(n), 1), gain(p, r, n)) for r, t in STOCK.items()])
+
+
+@play("Sagitta Frontier Services")
+def sagitta(g, p, card):
+    p.hand += g.draw_matching(1, test=lambda c: not c["tags"] and c["type"] != "event")
+
+
+@play("Nobel Prize")
+def nobel(g, p, card):
+    p.hand += g.draw_matching(2, test=lambda c: bool(c.get("requirements")))
+
+
+@play("Focused Organization")
+def focused_start(g, p, card):
+    any_stock(g, p)
+
+
+def focused(g, p, card):
+    def spend(r):
+        p.res[r] -= 1
+    g.choose(p, "Dépenser quelle ressource ?", [(STOCK[r], lambda r=r: spend(r)) for r in STOCK if p.res[r] > 0])
+    g.later(g.discard_cards, p, 1)
+    g.later(lambda: p.hand.extend(g.draw(1)))
+    g.later(any_stock, g, p)
+
+
+ACTIONS["Focused Organization"] = (lambda g, p, c: bool(p.hand) and any(p.res.values()), focused)
+
+
+@play("Industrial Complex")
+def complex_(g, p, card):
+    for r in p.prod:
+        p.prod[r] = max(1, p.prod[r])
+
+
+@can("Project Eden")
+def can_eden(g, p, card):
+    return len(p.hand) >= 3
+
+
+@play("Project Eden")
+def eden(g, p, card, done=()):
+    """Un océan, une ville, une forêt et 3 cartes défaussées, dans l'ordre voulu."""
+    steps = {"Poser un océan": lambda: g.place_ocean(p), "Poser une ville": lambda: g.place_city(p),
+             "Poser une forêt": lambda: g.place_greenery(p), "Défausser 3 cartes": lambda: g.discard_cards(p, 3)}
+
+    def do(name):
+        g.later(steps[name])
+        g.later(eden, g, p, card, (*done, name))
+    g.choose(p, "Project Eden : que faire maintenant ?",
+             [(n, lambda n=n: do(n)) for n in steps if n not in done and (n != "Poser un océan" or g.oceans < 9)])
+
+
+def rivals(g, p):
+    return [q for q in g.players if q is not p]
+
+
+@can("Recession")
+def can_recession(g, p, card):
+    return all(q.prod["megacredits"] > -5 for q in rivals(g, p))
+
+
+@play("Recession")
+def recession(g, p, card):
+    for q in rivals(g, p):
+        g.attacked(p, q)
+        g.note(f"{q.name} subit Recession", q, "attack")
+        q.res["megacredits"] = max(0, q.res["megacredits"] - 5)
+        q.prod["megacredits"] -= 1
+
+
+def filled(g, p, skip):
+    return [c for c in g.holders(p, None, 1, any_type=True) if c["name"] != skip]
+
+
+def applied(g, p, card):
+    g.add_resource(p, card["name"], -1)
+    g.choose(p, card["name"], [("Gagner " + t, gain(p, r, 1)) for r, t in STOCK.items()]
+             + [(f"+1 sur {c['name']}", lambda c=c: g.add_resource(p, c["name"], 1)) for c in filled(g, p, card["name"])])
+
+
+ACTIONS["Applied Science"] = (lambda g, p, c: p.card_resources(c) > 0, applied)
+
+
+def trade_hub(g, p, card):
+    def convert(n):
+        g.add_resource(p, card["name"], -n)
+        g.later(any_stock, g, p, n)
+    g.choose(p, card["name"], options_resources(g, p, "Floater", 2)
+             + [(f"Retirer {n} flotteur(s) : {n} ressource(s) au choix", lambda n=n: convert(n))
+                for n in range(1, p.card_resources(card) + 1)])
+
+
+ACTIONS["Floating Trade Hub"] = (fixed(True), trade_hub)
+
+
+def directors(g, p, card):
+    drawn = g.prelude_deck.pop()
+
+    def then(sel):
+        if not sel:
+            g.prelude_deck.insert(0, drawn)  # défaussé : il ne reviendra qu'en dernier
+            return
+        g.pay(p, 12)
+        g.add_resource(p, card["name"], -1)
+        g.later(g.play_prelude, p, drawn)
+    g.ask(p, "Board of Directors : jouer ce prélude pour 12 M€ et 1 directeur ?", [{"card": drawn}], then,
+          0, 1 if g.money(p) >= 12 else 0, kind="cards")
+
+
+ACTIONS["Board of Directors"] = (lambda g, p, c: p.card_resources(c) > 0 and bool(g.prelude_deck), directors)
+ACTIONS["World Government Advisor"] = (
+    lambda g, p, c: any(g.can_progress(k) for k in ("temperature", "oxygen", "oceans", "venus")),
+    lambda g, p, c: g.world_government(p))

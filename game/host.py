@@ -185,7 +185,7 @@ class Host:
             seats = [(m["id"], n, c) for m in self.members.values() for n, c in zip(m["names"], m["colors"])]
             random.shuffle(seats)  # l'ordre du tour est tiré au sort : l'hôte n'est pas toujours premier
             self.meta = {"seed": random.randrange(2 ** 31), "names": [n for _, n, _ in seats], "parallel": True,
-                         "colors": [c for _, _, c in seats], "rules": 2, "ext": body.get("ext") or {},
+                         "colors": [c for _, _, c in seats], "rules": 3, "ext": body.get("ext") or {},
                          "automa": automa_level(body, names),
                          "prelude": bool(body.get("prelude", True)),
                          "draft": bool(body.get("draft")) and len(names) > 1,

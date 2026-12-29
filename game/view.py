@@ -1,7 +1,7 @@
 """Ce que l'interface reçoit, et le rejeu d'une sauvegarde."""
 import texts
 from automa import LEVELS
-from engine import AWARD_COSTS, COLONIES, FR, MECHANICS, STANDARDS, Game, load, special_actions
+from engine import COLONIES, FR, MECHANICS, STANDARDS, Game, load, special_actions
 
 
 PALETTE = 20  # nombre de couleurs proposées (voir PALETTE dans app.js)
@@ -157,7 +157,7 @@ def state(g, seat=None):
         "colonies": g.colonies,
         "milestones": [dict(m, owner=g.claimed.get(i)) for i, m in enumerate(g.milestones)],
         "awards": [dict(a, owner=g.funded.get(i)) for i, a in enumerate(g.awards)],
-        "awardCost": AWARD_COSTS[min(len(g.funded), 2)],
+        "awardCost": g.award_cost(viewer), "milestoneCost": g.milestone_cost(viewer),
         "standards": {k: {"name": n, "cost": g.standard_cost(viewer, k)} for k, (n, _) in STANDARDS.items()
                       if g.has_standard(k)},
         "decision": decision, "actions": actions, "stats": g.stats if g.over else None, "log": g.log[-120:], "map": g.board["name"]}
@@ -175,8 +175,12 @@ def catalog():
         if c["set"] not in MECHANICS:
             key = "+".join(needs)
             size["needs"][key] = size["needs"].get(key, 0) + 1
+    for c in load("prelude2"):
+        kind = c["type"] + "s"
+        sizes["prelude2"][kind] = sizes["prelude2"].get(kind, 0) + 1
     return {"goals": goals, "extensions": sizes, "cards": [{"name": c["name"], "kind": kind, "type": c["type"], "tags": c.get("tags", []), "cost": c.get("cost"),
              "text": texts.card_text(c), "set": c.get("set")}
             for kind, file in (("corporations", "corporations"), ("preludes", "preludes"), ("cartes", "cartes"),
-                               ("cartes", "extensions"))
-            for c in sorted(load(file), key=lambda c: c["name"])]}
+                               ("cartes", "extensions"), ("corporations", "prelude2"), ("preludes", "prelude2"))
+            for c in sorted(load(file), key=lambda c: c["name"])
+            if file != "prelude2" or c["type"] + "s" == kind]}

@@ -58,7 +58,7 @@ def load(name):
         return json.load(f)
 
 
-def extension_cards(ext, rules=2, prelude=True, solo=False):
+def extension_cards(ext, rules=3, prelude=True, solo=False):
     """Cartes projet des extensions choisies. ext : {extension: "cards" | "rules" | "both"}.
     cards : cartes jouables sans la mécanique de l'extension ; rules : la mécanique et les cartes qui s'en servent."""
     active = {m for m in MECHANICS if ext.get(m) in ("rules", "both")}
@@ -79,10 +79,37 @@ def extension_cards(ext, rules=2, prelude=True, solo=False):
                                    or c.get("needsRivals") and solo)]
 
 
+def starters(kind, ext, rules, automa=None):
+    """Corporations ou préludes de la boîte de base, puis ceux de Prélude 2."""
+    out = load({"corporation": "corporations", "prelude": "preludes"}[kind])
+    if rules > 2 and ext.get("prelude2") == "cards":  # le livret Automa retire Recession
+        out += [c for c in load("prelude2") if c["type"] == kind and not (automa and c["name"] == "Recession")]
+    return out
+
+
 class Decision:
     def __init__(self, player, title, options, then, low=1, high=1, kind="choice", extra=None):
         self.player, self.title, self.options, self.then = player, title, options, then
         self.min, self.max, self.kind, self.extra = low, high, kind, extra or {}
+
+
+class Production(dict):
+    """Les productions d'un joueur. Suitable Infrastructure réagit à la première hausse de chaque action."""
+    def __init__(self, player):
+        super().__init__(dict.fromkeys(RES, 0))
+        self.player = player
+
+    def __setitem__(self, key, value):
+        old, p = self[key], self.player
+        super().__setitem__(key, value)
+        if value > old and not p.boosted and p.has("Suitable Infrastructure") \
+                and (p.game.stage == "setup" or p.game.stage == "actions" and p.game.active == p.index):
+            p.boosted = True
+            p.res["megacredits"] += 2
+
+    def update(self, *args, **kw):
+        for k, v in dict(*args, **kw).items():
+            self[k] = v
 
 
 class Player:
@@ -91,7 +118,7 @@ class Player:
     def __init__(self, game, index, name):
         self.game, self.index, self.name = game, index, name
         self.res = dict.fromkeys(RES, 0)
-        self.prod = dict.fromkeys(RES, 0)
+        self.prod = Production(self)
         self.tr = 20
         self.hand, self.played = [], []  # played : corporation, préludes et cartes
         self.corp = None
@@ -100,6 +127,8 @@ class Player:
         self.passed = False
         self.actions_done = 0
         self.tr_raised = False
+        self.boosted = False       # Suitable Infrastructure : déjà servie pendant cette action
+        self.tr_blocked = False    # Preservation Program : premier NT de la phase d'action déjà passé
         self.keep_energy = None    # énergie gardée à la production (Supercapacitors)
         self.next_discount = 0     # Indentured Workers, Eccentric Sponsor
         self.next_bonus = 0        # Special Design, Ecology Experts
@@ -131,9 +160,9 @@ class Player:
 
 class Game:
     def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=(),
-                 map="Tharsis", goals="map", ext=None, rules=2, automa=None):
+                 map="Tharsis", goals="map", ext=None, rules=3, automa=None):
         """automa : niveau de MarsBot pour une partie à un joueur contre lui, ou None.
-        rules : version des règles, pour rejouer les anciennes sauvegardes (1 = avant la 1.6)."""
+        rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8)."""
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
         self.parallel = parallel  # un écran par joueur : les choix indépendants se font en même temps
@@ -195,11 +224,11 @@ class Game:
         cards = [c for c in cards if c["name"] not in replaced] + extra
         self.deck = self.rng.sample(cards, len(cards))
         self.discard = []
-        corps = [c for c in load("corporations") if c["name"] not in banned]
+        corps = [c for c in starters("corporation", ext, rules, automa) if c["name"] not in banned]
         if not prelude:
             corps = [c for c in corps if c["set"] != "prelude"]
         self.corp_deck = self.rng.sample(corps, len(corps))
-        preludes = [c for c in load("preludes") if c["name"] not in banned]
+        preludes = [c for c in starters("prelude", ext, rules, automa) if c["name"] not in banned]
         n = len(self.players)
         for have, need, what in ((len(corps), 2 * n, "corporations"), (len(cards), 20 * n, "cartes"),
                                  (len(preludes), 4 * n if prelude else 0, "préludes")):
@@ -473,6 +502,11 @@ class Game:
                        [(t["name"], lambda t=t: remove(t)) for t in self.colony_tiles], False)
 
     def corp_first_action(self, p, corp):
+        if corp["name"] == "Spire":
+            def spire():
+                p.hand += self.draw(4)
+                self.later(self.discard_cards, p, 3)
+            p.first_actions.append(spire)
         first = corp.get("firstAction")
         if first:
             p.first_actions.append(lambda: self.apply_behavior(p, corp, first))
@@ -515,13 +549,14 @@ class Game:
             out.append(self.deck.pop())
         return out
 
-    def draw_matching(self, n, tag):
+    def draw_matching(self, n, tag=None, test=None):
+        test = test or (lambda c: tag in c["tags"])
         out, skipped = [], []
         while len(out) < n:
             got = self.draw(1)
             if not got:
                 break
-            (out if tag in got[0]["tags"] else skipped).append(got[0])
+            (out if test(got[0]) else skipped).append(got[0])
         self.discard += skipped
         return out
 
@@ -725,11 +760,18 @@ class Game:
         return n + sum(min(up[k], left[k]) for k in LIMITS)
 
     def raise_tr(self, p, n):
+        if n > 0 and self.stage == "actions":
+            if not p.tr_blocked and p.has("Preservation Program"):
+                self.note("Preservation Program : premier NT de la génération perdu", p, "info", "Preservation Program")
+                n -= 1
+            p.tr_blocked = True
         if n > 0:
             if self.reds():  # déjà vérifié avant l'action, sauf NT imprévu (bonus de case...) : on paie ce qu'on peut
                 self.pay(p, min(3 * n, self.money(p)))
             p.tr += n
             p.tr_raised = True
+            if p.has("Terraforming Deal"):
+                p.res["megacredits"] += 2 * n
 
     def raise_global(self, p, name, steps):
         low, high, size = LIMITS[name]
@@ -787,15 +829,13 @@ class Game:
         for c in p.played or p.preview:
             if c["name"] == "Cutting Edge Technology" and card.get("requirements"):
                 total -= 2
-            d = c.get("cardDiscount")
-            if not d:
-                continue
-            tag = d.get("tag")
-            if d.get("per") == "card" or not tag:
-                if not tag or tag in card["tags"]:
-                    total -= d["amount"]
-            else:
-                total -= d["amount"] * card["tags"].count(tag)
+            for d in discounts(c):
+                tag = d.get("tag")
+                if d.get("per") == "card" or not tag:
+                    if not tag or tag in card["tags"]:
+                        total -= d["amount"]
+                else:
+                    total -= d["amount"] * card["tags"].count(tag)
         return max(0, total)
 
     def substitutes(self, p, card):
@@ -1171,6 +1211,7 @@ class Game:
         self.put_in_play(p, card)
 
     def play_prelude(self, p, card):
+        p.boosted = False  # chaque prélude est une action
         if not self.can_play(p, card, free_cost=True):
             self.note(f"{p.name} ne peut pas jouer {card['name']} : +15 M€", p, "prelude", card["name"])
             p.res["megacredits"] += 15
@@ -1282,11 +1323,10 @@ class Game:
             return False
         if key == "sell":
             return bool(p.hand)
-        if self.money(p) < self.standard_cost(p, key):
+        due = max(0, self.standard_cost(p, key) - 2 * p.resources.get("Spire", 0))  # Spire : 2 M€ par science
+        if self.money(p) < due:
             return False
-        gains = {"asteroid": {"global": {"temperature": 1}}, "venus": {"global": {"venus": 1}}, "aquifer": {"ocean": {}},
-                 "greenery": {"greenery": {}}}.get(key, {})
-        if self.reds() and not self.can_afford_tr(p, self.tr_steps(p, {"name": ""}, gains), self.standard_cost(p, key)):
+        if self.reds() and not self.can_afford_tr(p, self.standard_steps(p, key), due):
             return False
         if key == "asteroid":
             return self.temperature < 8
@@ -1302,8 +1342,23 @@ class Game:
             return bool(self.spaces_for(p, "greenery"))
         return True
 
-    def standard(self, p, key):
+    def standard_steps(self, p, key):
+        gains = {"asteroid": {"global": {"temperature": 1}}, "venus": {"global": {"venus": 1}}, "aquifer": {"ocean": {}},
+                 "greenery": {"greenery": {}}}.get(key, {})
+        return self.tr_steps(p, {"name": ""}, gains)
+
+    def standard(self, p, key, science=None):
+        """science : ressources de Spire dépensées, à 2 M€ chacune (demandé au joueur s'il en a)."""
         import special
+        cost, stock = self.standard_cost(p, key), p.resources.get("Spire", 0)
+        if science is None and stock and cost:
+            reserve = 3 * self.standard_steps(p, key) if self.reds() else 0
+            most = min(stock, (cost + 1) // 2)
+            least = min(most, max(0, (cost + reserve - self.money(p) + 1) // 2))
+            self.choose(p, f"Spire : combien de sciences dépenser pour ce projet à {cost} M€ ?",
+                        [(f"{n} science(s) et {max(0, cost - 2 * n)} M€", lambda n=n: self.standard(p, key, n))
+                         for n in range(least, most + 1)])
+            return
         if key == "sell":
             def sell(sel):
                 self.note(f"{p.name} vend {len(sel)} brevet(s)", p, "sell")
@@ -1315,7 +1370,9 @@ class Game:
                      sell, 1, len(p.hand), kind="cards")
             return
         self.note(f"{p.name} : projet standard {STANDARDS[key][0]}", p, "standard")
-        self.pay(p, self.standard_cost(p, key))
+        if science:
+            self.add_resource(p, "Spire", -science)
+        self.pay(p, max(0, cost - 2 * (science or 0)))
         special.on_standard(self, p, key)
         if key == "power":
             p.prod["energy"] += 1
@@ -1392,21 +1449,27 @@ class Game:
     def can_claim(self, p, i):
         m = self.milestones[i]
         return (not self.solo and i not in self.claimed and len(self.claimed) < 3
-                and self.money(p) >= 8 and self.measure(p, m["counter"]) >= m["min"])
+                and self.money(p) >= self.milestone_cost(p) and self.measure(p, m["counter"]) >= m["min"])
 
     def can_fund(self, p, i):
         return (not self.solo and i not in self.funded and len(self.funded) < 3
-                and self.money(p) >= AWARD_COSTS[len(self.funded)])
+                and self.money(p) >= self.award_cost(p))
+
+    def milestone_cost(self, p):
+        return 0 if p.has("Nirgal Enterprises") else 8
+
+    def award_cost(self, p):
+        return 0 if p.has("Nirgal Enterprises") else AWARD_COSTS[min(len(self.funded), 2)]
 
     def claim(self, p, i):
         self.note(f"{p.name} revendique le jalon {self.milestones[i]['name']}", p, "milestone")
-        self.pay(p, 8)
+        self.pay(p, self.milestone_cost(p))
         self.claimed[i] = p.index
 
     def fund_award(self, p, i, free=False):
         self.note(f"{p.name} finance la récompense {self.awards[i]['name']}", p, "award")
         if not free:
-            self.pay(p, AWARD_COSTS[len(self.funded)])
+            self.pay(p, self.award_cost(p))
         self.funded[i] = p.index
 
     # --------------------------------------------------------------- tour de jeu
@@ -1444,6 +1507,7 @@ class Game:
         if base not in self.turn_actions():
             raise ValueError("Action impossible")
         p, kind = self.players[self.active], action["type"]
+        p.boosted = False
         if kind == "pass":
             p.passed = True
             self.note(f"{p.name} passe", p, "pass")
@@ -1528,6 +1592,7 @@ class Game:
         """Actions imposées par la corporation au premier tour."""
         p = self.players[self.active]
         if p.first_actions:
+            p.boosted = False
             self._collect(p.first_actions.pop(0))
             p.actions_done += 1
 
@@ -1545,7 +1610,7 @@ class Game:
             p.res["megacredits"] = max(0, p.res["megacredits"] + p.prod["megacredits"] + p.tr)
             for r in RES[1:]:
                 p.res[r] += p.prod[r]
-            p.passed, p.actions_done, p.tr_raised = False, 0, False
+            p.passed, p.actions_done, p.tr_raised, p.tr_blocked = False, 0, False, False
             p.used, p.attackers = set(), set()
         self.plants_removed = False
         if end:
@@ -1578,20 +1643,8 @@ class Game:
 
     def solar_phase(self):
         """Fin de génération des extensions : gouvernement mondial (Vénus), puis colonies."""
-        p = self.players[self.first]
         if self.with_venus:
-            def up(name, title):
-                self.government = True
-                if name == "oceans":
-                    self.later(self.place_ocean, p)
-                else:
-                    self.note(f"Le gouvernement mondial augmente {title}", None, "government")
-                    self.raise_global(p, name, 1)
-                self.later(self.end_government)
-            names = {"temperature": "la température", "oxygen": "l'oxygène", "oceans": "les océans", "venus": "Vénus"}
-            self.choose(p, f"{p.name}, gouvernement mondial : que faire progresser (sans NT ni bonus) ?",
-                        [(t[0].upper() + t[1:], lambda k=k, t=t: up(k, t)) for k, t in names.items()
-                         if getattr(self, k) < LIMITS[k][1]], auto=False)
+            self.world_government(self.players[self.first])
         for t in self.colony_tiles:
             t["visitor"] = None
             if t["active"]:
@@ -1600,6 +1653,24 @@ class Game:
             q.trades = 0
         if self.turmoil:
             self.later(self.turmoil.phase)
+
+    def world_government(self, p):
+        """Le joueur fait progresser un paramètre au nom du gouvernement mondial."""
+        def up(name, title):
+            self.government = True
+            if name == "oceans":
+                self.later(self.place_ocean, p)
+            else:
+                self.note(f"Le gouvernement mondial augmente {title}", None, "government")
+                self.raise_global(p, name, 1)
+            self.later(self.end_government)
+        names = {"temperature": "la température", "oxygen": "l'oxygène", "oceans": "les océans", "venus": "Vénus"}
+        self.choose(p, f"{p.name}, gouvernement mondial : que faire progresser (sans NT ni bonus) ?",
+                    [(t[0].upper() + t[1:], lambda k=k, t=t: up(k, t)) for k, t in names.items() if self.can_progress(k)],
+                    auto=False)
+
+    def can_progress(self, name):
+        return getattr(self, name) < LIMITS[name][1] and (name != "venus" or self.with_venus)
 
     def end_government(self):
         self.government = False
@@ -1813,6 +1884,12 @@ class Game:
             parts["Politique"] = self.turmoil.points(p)
         parts["total"] = sum(parts.values())
         return parts
+
+
+def discounts(card):
+    """Les remises d'une carte (Space Lanes en a trois)."""
+    d = card.get("cardDiscount") or []
+    return d if isinstance(d, list) else [d]
 
 
 def extensions():

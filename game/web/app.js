@@ -214,6 +214,7 @@ function actionIcons(a) {
 // Cartes dont les effets sont codés en Python (special.py) : leurs icônes sont décrites ici.
 const R_ = (r, n) => amount(r, n), P_ = (r, n) => prodBox(amount(r, n));
 const ON = (trigger, result) => `<span class="act">${trigger}<b class="arrow">:</b>${result}</span>`;
+const ACT = (cost, result) => `<span class="act">${cost}<b class="arrow">➜</b>${result}</span>`;
 const OR_ = (...x) => x.join("<em>ou</em>");
 const ANY = html => `<span class="any">${html}</span>`;
 const plus = (icon, n = 1) => item("<b>+</b>" + many(icon, n));
@@ -271,6 +272,25 @@ const SPECIAL_ICONS = {
   "Virus": () => OR_(item("<b>−</b>" + ANY(many(ICON.animal, 2))), lose("plants", 5)),
   "Flooding": () => item(ICON.ocean) + lose("megacredits", 4),
   "Robotic Workforce": () => prodBox(tags_("building") + "<b>×2</b>"),
+  "Nirgal Enterprises": () => ON("🏆 🥇", resIcon("megacredits", 0)),
+  "Palladin Shipping": () => ON(tags_("space", "event"), R_("titanium", 1)),
+  "Sagitta Frontier Services": () => item(ICON.card) + ON("<small>0 badge</small>", R_("megacredits", 4)) + ON("<small>1 badge</small>", R_("megacredits", 1)),
+  "Ecotec": () => ON(tags_("plant", "microbe", "animal"), OR_(R_("plants", 1), plus(ICON.microbe))),
+  "Spire": () => item("<small>1re action</small><b>+4 −3</b>" + ICON.card) + ON("<small>2 badges ou +</small>", plus(ICON.science)) + ON(ICON.science, resIcon("megacredits", 2) + "<small>projet standard</small>"),
+  "Applied Science": () => ACT(item(ICON.science), OR_(plus(ICON.resource), "<small>1 ressource standard</small>")),
+  "Board of Directors": () => ACT(item(ICON.resource + resIcon("megacredits", 12)), "<small>1 prélude pioché</small>"),
+  "Floating Trade Hub": () => OR_(ACT("", plus(ICON.floater, 2)), ACT(item("<b>X</b>" + ICON.floater), "<small>X ressources standard</small>")),
+  "Focused Organization": () => plus(ICON.resource) + ACT(item(ICON.card + ICON.resource), item(ICON.card + ICON.resource)),
+  "Industrial Complex": () => prodBox(ICON.resource + "<b>≥ 1</b>"),
+  "Main Belt Asteroids": () => ON(ICON.asteroid, R_("titanium", 1)),
+  "Nobel Prize": () => item(many(ICON.card, 2) + "<small>à prérequis</small>"),
+  "Preservation Program": () => ON("<small>1er NT de la génération</small>", "<b>✕</b>"),
+  "Project Eden": () => item(ICON.ocean) + item(ICON.city) + item(ICON.greenery) + item("<b>−3</b>" + ICON.card),
+  "Recession": () => lose("megacredits", 5) + prodBox(lose("megacredits", 1)),
+  "Soil Bacteria": () => ON(tags_("plant", "microbe"), R_("plants", 1)),
+  "Suitable Infrastructure": () => ON(prodBox(plus(ICON.resource)), R_("megacredits", 2)),
+  "Terraforming Deal": () => ON(ICON.tr, R_("megacredits", 2)),
+  "World Government Advisor": () => ACT("", OR_(item(ICON.temperature), item(ICON.oxygen), item(ICON.ocean))),
   "Indentured Workers": () => item(ICON.card + "<b>:</b><b>−</b>" + resIcon("megacredits", 8)),
   "Eccentric Sponsor": () => item(ICON.card + "<b>:</b><b>−</b>" + resIcon("megacredits", 25)),
 };
@@ -280,8 +300,7 @@ function iconsHTML(c) {
   if (SPECIAL_ICONS[c.name]) out += SPECIAL_ICONS[c.name]();
   if (c.firstAction) out += `<span class="act"><small>1re action</small>${effects(c.firstAction)}</span>`;
   if (c.action) out += actionIcons(c.action);
-  const d = c.cardDiscount;
-  if (d) out += item((d.tag ? tagIcon(d.tag) : ICON.card) + "<b>:</b><b>−</b>" + resIcon("megacredits", d.amount));
+  for (const d of [].concat(c.cardDiscount || [])) out += item((d.tag ? tagIcon(d.tag) : ICON.card) + "<b>:</b><b>−</b>" + resIcon("megacredits", d.amount));
   if (c.type === "prelude" && c.startingMegaCredits < 0) out += item("<b>−</b>" + resIcon("megacredits", -c.startingMegaCredits));
   return out;
 }
@@ -611,9 +630,10 @@ function extensionsHTML(option) {
   if (!bot) rows.push(`<label class="pickrow">${ICON.delegate}<span>${EXT.turmoil}</span><select onchange="setExt('turmoil', this.value)">${option("off", "Sans", setup.ext.turmoil || "off")}${option("rules", `Mécanique et ses cartes (${extData.turmoil.rules})`, setup.ext.turmoil)}</select></label>`);
   const p2 = Object.entries(extData.prelude2.needs).filter(([k]) => k.split("+").every(has)).reduce((n, [, x]) => n + x, 0);
   rows.push(`<label class="pickrow">${ICON.card}<span>${EXT.promo}</span><select onchange="setExt('promo', this.value)">${option("off", "Sans", setup.ext.promo || "off")}${option("cards", `Avec (${extData.promo.cards})`, setup.ext.promo)}</select></label>`,
-    bot ? "" : `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", `Avec (${p2})`, setup.ext.prelude2)}</select></label>`);
+    `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", "Avec", setup.ext.prelude2)}</select></label>`);
+  const more = extData.prelude2;
+  if (setup.ext.prelude2 === "cards") rows.push(`<small class="hint">Prélude 2 ajoute ${more.corporations} corporations, ${more.preludes - (bot ? 1 : 0)} préludes (si la partie en utilise) et ${p2} carte(s) projet${p2 || bot ? "" : ". Ses cartes projet demandent la mécanique de Vénus, de Colonies ou de Turmoil"}.</small>`);
   const hints = bot ? ["MarsBot ne connaît pas encore les règles de Vénus, de Colonies et de Turmoil : seules leurs cartes compatibles sont proposées."] : [];
-  if (!bot && setup.ext.prelude2 === "cards" && !p2) hints.push("Les cartes Prélude 2 utilisent toutes la mécanique de Vénus, de Colonies ou de Turmoil : activez-en une.");
   return `<div class="exts"><b>Extensions</b><small>Cartes compatibles : elles n'utilisent ni les badges ni les règles de l'extension.</small>${rows.join("")}${hints.map(h => `<small class="hint">${h}</small>`).join("")}</div>`;
 }
 function setExt(key, value) { setSetup("ext", {...setup.ext, [key]: value}); }
@@ -922,7 +942,7 @@ function render() {
   <div class="panel p-cards"><small class="piles">${ICON.card} Pioche : ${S.deck} · Défausse : ${S.discard}</small><div class="tabs">${tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" onclick="tab='${k}';render()">${l}</button>`).join("")}</div>
   <div class="cards">${tab === "hand" ? hand : tableau(+tab[1])}</div>${reminder(S.players[tab === "hand" ? S.viewer : +tab[1]])}</div></div>
   <div class="col"><div class="panel list p-std"><h3>Projets standards</h3>${std}</div>
-  ${S.solo ? "" : `<div class="panel p-goals"><h3>Jalons</h3>${goals(S.milestones, "milestone", 8)}</div><div class="panel p-goals"><h3>Récompenses</h3>${goals(S.awards, "award", S.awardCost)}</div>`}
+  ${S.solo ? "" : `<div class="panel p-goals"><h3>Jalons</h3>${goals(S.milestones, "milestone", S.milestoneCost)}</div><div class="panel p-goals"><h3>Récompenses</h3>${goals(S.awards, "award", S.awardCost)}</div>`}
   <div class="panel p-log"><h3>Journal — touchez une ligne pour la revoir</h3><div id="log">${logHTML()}</div></div></div></main>`;
   fitHeader();
   const log = $("#log"), reading = oldLog && oldLog.clientHeight && oldLog.scrollTop + oldLog.clientHeight < oldLog.scrollHeight - 30;

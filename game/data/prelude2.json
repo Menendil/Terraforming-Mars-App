@@ -1,0 +1,22 @@
+[
+  {"name": "Nirgal Enterprises", "set": "prelude2", "type": "corporation", "tags": ["power", "plant", "building"], "startingMegaCredits": 30, "behavior": {"production": {"energy": 1, "plants": 1, "steel": 1}}},
+  {"name": "Palladin Shipping", "set": "prelude2", "type": "corporation", "tags": ["space"], "startingMegaCredits": 36, "behavior": {"stock": {"titanium": 5}}, "action": {"spend": {"titanium": 2}, "global": {"temperature": 1}}},
+  {"name": "Sagitta Frontier Services", "set": "prelude2", "type": "corporation", "tags": [], "startingMegaCredits": 31, "behavior": {"production": {"energy": 1, "megacredits": 2}}},
+  {"name": "Ecotec", "set": "prelude2", "type": "corporation", "tags": ["microbe", "plant"], "startingMegaCredits": 42, "behavior": {"production": {"plants": 1}}},
+  {"name": "Spire", "set": "prelude2", "type": "corporation", "tags": ["city", "earth"], "startingMegaCredits": 50, "resourceType": "Science"},
+  {"name": "Applied Science", "set": "prelude2", "type": "prelude", "tags": ["wild"], "resourceType": "Science", "behavior": {"addResources": 6}},
+  {"name": "Board of Directors", "set": "prelude2", "type": "prelude", "tags": ["earth"], "resourceType": "Director", "behavior": {"addResources": 4}},
+  {"name": "Floating Trade Hub", "set": "prelude2", "type": "prelude", "tags": ["space"], "resourceType": "Floater"},
+  {"name": "Focused Organization", "set": "prelude2", "type": "prelude", "tags": [], "behavior": {"drawCard": 1}},
+  {"name": "Industrial Complex", "set": "prelude2", "type": "prelude", "tags": ["building"], "startingMegaCredits": -18},
+  {"name": "Main Belt Asteroids", "set": "prelude2", "type": "prelude", "tags": ["space"], "resourceType": "Asteroid", "victoryPoints": {"resourcesHere": {}, "per": 2}, "startingMegaCredits": -5, "action": {"addResourcesToAnyCard": {"type": "Asteroid", "count": 1}}},
+  {"name": "Nobel Prize", "set": "prelude2", "type": "prelude", "tags": ["wild"], "victoryPoints": 2, "behavior": {"stock": {"megacredits": 5}}},
+  {"name": "Preservation Program", "set": "prelude2", "type": "prelude", "tags": [], "behavior": {"tr": 5}},
+  {"name": "Project Eden", "set": "prelude2", "type": "prelude", "tags": ["city", "plant"]},
+  {"name": "Recession", "set": "prelude2", "type": "prelude", "tags": [], "behavior": {"stock": {"megacredits": 10}}},
+  {"name": "Soil Bacteria", "set": "prelude2", "type": "prelude", "tags": ["microbe"], "behavior": {"stock": {"plants": 3}, "drawCard": {"count": 2, "tag": "microbe"}}},
+  {"name": "Space Lanes", "set": "prelude2", "type": "prelude", "tags": ["space"], "cardDiscount": [{"tag": "jovian", "amount": 2}, {"tag": "earth", "amount": 2}, {"tag": "venus", "amount": 2}], "behavior": {"stock": {"titanium": 3}}},
+  {"name": "Suitable Infrastructure", "set": "prelude2", "type": "prelude", "tags": ["building"], "behavior": {"stock": {"steel": 5}}},
+  {"name": "Terraforming Deal", "set": "prelude2", "type": "prelude", "tags": ["earth"]},
+  {"name": "World Government Advisor", "set": "prelude2", "type": "prelude", "tags": ["earth"], "behavior": {"tr": 2, "drawCard": 1}}
+]
