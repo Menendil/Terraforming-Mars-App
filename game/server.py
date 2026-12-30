@@ -3,9 +3,7 @@ import json
 import os
 import queue
 import random
-import re
 import sys
-import time
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +11,7 @@ from pathlib import Path
 
 import bluetooth
 from link import Link
+from saves import Saves
 from view import (add_ais, ai_table, ai_turn, answer, automa_level, catalog, check_colors, new_game, player_colors,
                   replay, score_setting, state)
 
@@ -25,24 +24,8 @@ TABLE, SEAT = None, None  # joueurs IA ; dernier humain montré à l'écran
 SAVES = Path.home() / "mars_saves"  # hors du dossier du jeu : survit aux mises à jour
 PAGES = {"": "index.html", "bluetooth": "pc.html"}
 FILES = {"index.html", "pc.html", "app.js", "mobile.js", "pc.js", "qrcode.js", "style.css", "pc.css"}
+LIBRARY = Saves(SAVES)
 LINK = Link(bluetooth.Windows, SAVES / "bluetooth")  # parties avec des téléphones
-
-
-def save_path(name):
-    name = re.sub(r"[^\w \-]", "", str(name)).strip()[:40] or "partie"
-    return SAVES / f"{name}.json"
-
-
-def save_list():
-    out = []
-    for f in sorted(SAVES.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True):
-        try:
-            data = json.loads(f.read_text(encoding="utf-8"))
-            out.append({"name": f.stem, "date": data["date"], "generation": data["generation"],
-                        "players": data["meta"]["names"]})
-        except (OSError, ValueError, KeyError):
-            continue
-    return out
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -67,14 +50,14 @@ class Handler(BaseHTTPRequestHandler):
             SEAT = turn
         elif SEAT is None or SEAT in ais or SEAT >= len(GAME.players):  # une IA joue : l'écran reste à un humain
             SEAT = next(i for i in range(len(GAME.players)) if i not in ais)
-        return dict(state(GAME, SEAT if turn in ais else None), colors=player_colors(META), ai=ais, host=True,
+        return dict(state(GAME, SEAT if turn in ais else None), colors=player_colors(META), ai=ais, host=True, autosave=LIBRARY.last,
                     tick=len(HISTORY), thinking=ai_turn(GAME, TABLE))
 
     def do_GET(self):
         if self.path == "/api/catalog":
             return self.send(catalog())
         if self.path == "/api/saves":
-            return self.send(save_list())
+            return self.send(LIBRARY.list())
         if self.path == "/api/state":
             with LOCK:
                 return self.send(self.screen() if GAME else {"none": True})
@@ -136,11 +119,15 @@ class Handler(BaseHTTPRequestHandler):
                             "banned": [str(n) for n in body.get("banned", [])],
                             "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
                     GAME, HISTORY, TABLE, SEAT = new_game(META), [], ai_table(META), None
+                    LIBRARY.follow(GAME)
                 elif self.path == "/api/load":
-                    data = json.loads(save_path(body["name"]).read_text(encoding="utf-8"))
+                    data = LIBRARY.read(body["name"])
                     GAME = replay(data)
                     META, HISTORY = data["meta"], data["history"]
                     TABLE, SEAT = ai_table(META), None
+                    LIBRARY.follow(GAME, body["name"] if data.get("auto") else None)
+                elif self.path == "/api/library":
+                    return self.send(LIBRARY.ask(body))
                 elif GAME is None:
                     raise ValueError("Aucune partie en cours")
                 elif self.path == "/api/tick":  # l'écran a montré le dernier coup : l'IA suivante peut jouer
@@ -155,14 +142,10 @@ class Handler(BaseHTTPRequestHandler):
                     GAME.act(body["action"])
                     HISTORY.append(["act", body["action"]])
                 elif self.path == "/api/save":
-                    SAVES.mkdir(parents=True, exist_ok=True)
-                    path = save_path(body["name"])
-                    path.write_text(json.dumps({"date": time.strftime("%d/%m/%Y %H:%M"),
-                                                "generation": GAME.generation, "meta": META,
-                                                "history": HISTORY}), encoding="utf-8")
-                    return self.send({"saved": path.stem, "folder": str(SAVES)})
+                    return self.send({"saved": LIBRARY.write(body["name"], GAME, META, HISTORY), "folder": str(SAVES)})
                 else:
                     return self.send({"error": "introuvable"}, code=404)
+                LIBRARY.after_move(GAME, META, HISTORY)
                 self.send(self.screen())
             except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError) as e:
                 self.send({"error": str(e)}, code=400)

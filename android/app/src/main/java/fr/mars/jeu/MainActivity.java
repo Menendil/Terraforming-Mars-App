@@ -7,15 +7,19 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothServerSocket;
 import android.bluetooth.BluetoothSocket;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Vibrator;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -31,11 +35,13 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -51,12 +57,17 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final UUID SERVICE = UUID.fromString("7c1c2b0e-5b7e-4d0a-9a51-3f6a8d2e4c11");
 
+    private static final int EXPORT = 21, IMPORT = 22;  // fenêtres de fichiers d'Android
+    private static final int BIGGEST = 5_000_000;       // octets, comme dans saves.py
+
     private final ExecutorService game = Executors.newSingleThreadExecutor();  // Python : un appel à la fois
     private final Map<String, Peer> guests = new ConcurrentHashMap<>();        // côté hôte
     private volatile Peer host;                                                // côté invité
     private volatile BluetoothServerSocket server;
     private volatile boolean hosting;
     private volatile int session;  // change à chaque départ : les anciens fils sont ignorés
+    private volatile String exported;  // sauvegarde qui attend que l'on choisisse où l'écrire
+    private volatile File cards;       // copie des cartes, une fois par lancement
     private WebView web;
     private PyObject python;
     private BroadcastReceiver search;  // recherche de l'hôte en cours
@@ -85,7 +96,7 @@ public class MainActivity extends Activity {
             stop();
             try {
                 File data = copyCards();
-                File saves = new File(getFilesDir(), "saves");
+                File saves = saves();
                 game.submit(() -> python.callAttr("setup", data.getPath(), saves.getPath())).get();
                 server = adapter.listenUsingInsecureRfcommWithServiceRecord("Mars", SERVICE);  // sans appairage
                 rename(adapter, "Mars-" + code);  // les invités cherchent ce nom
@@ -97,6 +108,30 @@ public class MainActivity extends Activity {
             accept(server, session);
             discoverable();
             return true;
+        }
+
+        /** Fenêtre des sauvegardes de ce téléphone, même sans partie ouverte. */
+        @JavascriptInterface
+        public void library(String line) {
+            game.execute(() -> {
+                try {
+                    if (cards == null) cards = copyCards();
+                    toPage(python.callAttr("library", cards.getPath(), saves().getPath(), line).toString());
+                } catch (IOException | RuntimeException e) {
+                    problem("Sauvegardes indisponibles : " + e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void saveFile(String name, String text) {
+            exported = text;
+            pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, name), EXPORT);
+        }
+
+        @JavascriptInterface
+        public void openFile() {
+            pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), IMPORT);  // le type JSON est mal reconnu par certaines applis
         }
 
         @JavascriptInterface
@@ -186,6 +221,75 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void bluetoothSettings() {
             startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+        }
+    }
+
+    private File saves() {
+        return new File(getFilesDir(), "saves");
+    }
+
+    /** Laisse Android demander où écrire ou quoi lire : aucune autorisation de stockage n'est nécessaire. */
+    private void pick(Intent intent, int request) {
+        runOnUiThread(() -> {
+            try {
+                startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), request);
+            } catch (ActivityNotFoundException e) {
+                problem("Ce téléphone n'a pas d'application pour choisir un fichier.");
+            }
+        });
+    }
+
+    private void writeExport(Uri target) {
+        String text = exported;
+        exported = null;
+        if (text == null) {
+            problem("L'export a été interrompu. Recommencez.");
+            return;
+        }
+        try (OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+            if (out == null) throw new IOException("emplacement refusé");
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException | RuntimeException e) {
+            problem("Export impossible : " + e.getMessage());
+            return;
+        }
+        tell("note", "Sauvegarde exportée.");
+    }
+
+    private void readImport(Uri source) {
+        try (InputStream in = getContentResolver().openInputStream(source)) {
+            if (in == null) throw new IOException("fichier illisible");
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) > 0) {
+                all.write(buffer, 0, n);
+                if (all.size() > BIGGEST) throw new IOException("ce fichier est trop gros pour une sauvegarde");
+            }
+            toPage(new JSONObject().put("type", "file").put("name", fileName(source))
+                    .put("text", new String(all.toByteArray(), StandardCharsets.UTF_8)).toString());
+        } catch (IOException | JSONException | RuntimeException e) {
+            problem("Import impossible : " + e.getMessage());
+        }
+    }
+
+    private String fileName(Uri source) {
+        try (Cursor row = getContentResolver().query(source, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (row != null && row.moveToFirst() && row.getString(0) != null) return row.getString(0);
+        }
+        return "partie";
+    }
+
+    /** Message de la fenêtre des sauvegardes : ne ferme pas la partie, contrairement à error(). */
+    private void problem(String text) {
+        tell("error", text);
+    }
+
+    private void tell(String key, String text) {
+        try {
+            toPage(new JSONObject().put("type", "library").put(key, text).toString());
+        } catch (JSONException ignored) {
+            // impossible avec deux chaînes
         }
     }
 
@@ -284,6 +388,15 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
+        if (request == EXPORT || request == IMPORT) {
+            Uri file = result == RESULT_OK && data != null ? data.getData() : null;
+            if (file == null) exported = null;  // annulé
+            else new Thread(() -> {
+                if (request == EXPORT) writeExport(file);
+                else readImport(file);
+            }).start();
+            return;
+        }
         IntentResult scan = IntentIntegrator.parseActivityResult(request, result, data);
         if (scan == null) {
             super.onActivityResult(request, result, data);

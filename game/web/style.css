@@ -313,3 +313,8 @@ main{display:grid;grid-template-columns:290px minmax(380px,1fr) 280px;align-item
 .now>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:3px 8px}.now small{width:100%;text-align:center;color:#7a5410;font-size:10px;font-weight:700;opacity:1}
 .now span{display:inline-flex;align-items:center;gap:3px}.now svg{width:18px;height:18px}.now .prod{padding:2px;margin:0;display:inline-flex}.now .zero{opacity:.6}
 .now i{font-style:normal;font-size:11px;border-left:8px solid var(--pc);padding-left:4px}
+
+/* fenêtre des sauvegardes */
+.save{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;text-align:left;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px auto;max-width:560px}
+.save>div:first-child{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}.save small{display:block;color:var(--muted)}
+.saveacts{display:flex;gap:6px}.autosave{margin-left:auto;color:var(--muted);font-size:12px}p.autosave{margin:8px 0 0;text-align:center}

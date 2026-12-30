@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Tests de la liaison
-        run: python test_link.py
+        run: python test_link.py && python test_saves.py
       - name: Construire Mars.exe
         run: |
           pip install pyinstaller==6.11.1

@@ -470,17 +470,51 @@ async function save() {
   if (!r.ok) return alertBox(data.error);
   $("#overlay").innerHTML = `<div class="modal"><h2>Partie sauvegardée</h2><p>${esc(data.saved)}<br><small>${esc(data.folder)}</small></p><button class="primary" onclick="render()">Continuer</button></div>`;
 }
-let saves = [];
-async function loadWindow() {
-  saves = await (await fetch("/api/saves")).json();
-  const rows = saves.map((s, i) => `<button onclick="loadGame(${i})"><b>${esc(s.name)}</b><br><small>${esc(s.players.join(" / "))} · génération ${s.generation} · ${esc(s.date)}</small></button>`).join("");
-  $("#overlay").innerHTML = `<div class="modal"><h2>Charger une partie</h2><div class="opts">${rows || "<p>Aucune sauvegarde.</p>"}<button onclick="S ? render() : newGameScreen()">Annuler</button></div></div>`;
+/* ---------- toutes les sauvegardes : reprendre, exporter, supprimer, importer ---------- */
+let saves = [], opening = false;
+let library = async msg => {   // les téléphones passent par l'application (mobile.js, pc.js)
+  const r = await fetch("/api/library", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(msg)});
+  gotLibrary(await r.json());
+};
+let canLoad = () => true, closeSaves = () => S ? render() : newGameScreen();
+function loadWindow() { opening = true; library({op: "list"}); }
+function gotLibrary(m) {
+  if (m.saves) saves = m.saves;
+  if (opening || $("#saves")) drawSaves();
+  opening = false;
+  if (m.file) saveFile(m.file.name, m.file.text);
+  if (m.error) alertBox(m.error); else if (m.note) alertBox(m.note);
+}
+function drawSaves() {
+  const y = $("#overlay .modal")?.scrollTop || 0;
+  const row = (s, i) => `<div class="save"><div><b>${s.auto ? "🔄 " : ""}${esc(s.name)}</b><small>${esc(s.players.join(" / "))}</small><small>${s.over ? "Partie terminée" : "Génération " + s.generation}${s.map ? " · " + esc(s.map) : ""} · ${esc(s.date)}</small></div>
+    <div class="saveacts">${canLoad() ? `<button class="primary" onclick="loadGame(${i})">${s.over ? "Revoir" : "Reprendre"}</button>` : ""}<button onclick="library({op: 'export', name: saves[${i}].name})">Exporter</button><button onclick="deleteSave(${i})" aria-label="Supprimer">🗑</button></div></div>`;
+  $("#overlay").innerHTML = `<div class="modal" id="saves"><h2>Sauvegardes</h2>${saves.map(row).join("") || "<p>Aucune sauvegarde sur cet appareil.</p>"}
+    <div class="opts"><button onclick="openFile()">📥 Importer une sauvegarde</button><button onclick="closeSaves()">Retour</button></div>
+    <small>🔄 enregistrée seule à la fin de chaque génération. Un fichier exporté permet de retrouver les mains de tous les joueurs : ne l'envoyez pas à un adversaire en cours de partie.</small></div>`;
+  $("#overlay .modal").scrollTop = y;
+}
+async function deleteSave(i) {
+  const s = saves[i];
+  if (await confirmBox("Supprimer cette sauvegarde ?", `« ${s.name} » sera perdue pour de bon.`, "Supprimer", "Garder", "🗑")) library({op: "delete", name: s.name});
 }
 async function loadGame(i) {
-  if (S && !S.over && !await confirmBox("Charger cette partie ?", "La partie en cours non sauvegardée sera perdue.", "Charger", "Annuler", "📂")) return;
+  if (S && !S.over && !await confirmBox("Charger cette partie ?", "La partie en cours reprendra seulement à sa dernière sauvegarde.", "Charger", "Annuler", "📂")) return;
   seen = -1; tab = "hand";
   api("load", {name: saves[i].name});
 }
+let saveFile = (name, text) => {
+  const a = Object.assign(document.createElement("a"), {download: name, href: URL.createObjectURL(new Blob([text], {type: "application/json"}))});
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+let openFile = () => {
+  const input = Object.assign(document.createElement("input"), {type: "file", accept: ".json,application/json"});
+  input.onchange = async () => { const f = input.files[0]; if (f) gotFile(f.name, await f.text()); };
+  input.click();
+};
+const gotFile = (name, text) => library({op: "import", name, text});
+const autosaveText = () => !S.autosave ? "" : S.autosave.failed ? "⚠️ La sauvegarde automatique a échoué : vérifiez l'espace libre." : `🔄 Sauvegarde automatique : ${S.autosave.over ? "fin de partie" : "début de la génération " + S.autosave.generation}, ${S.autosave.time}`;
 
 /* ---------- mémoire de l'appareil ---------- */
 const memory = {
@@ -1025,7 +1059,7 @@ function render() {
   ${gauge("Oxygène", S.oxygen + " %", trackPct("Oxygène"), "#8fe08f", "", trackMarks("Oxygène"))}
   ${S.venus == null ? "" : gauge("Vénus", S.venus + " %", trackPct("Vénus"), "linear-gradient(90deg,#5ab7d6,#f1d27a)", "venus", trackMarks("Vénus"))}
   <span class="seas" title="Océans posés">${ICON.ocean}<b>${S.oceans}/${S.limits.oceans[1]}</b></span>
-  <span style="margin-left:auto"></span><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="loadWindow()">📂 Charger</button><button onclick="newGameScreen(true)">Nouvelle partie</button></header>
+  <span class="autosave">${window.MOBILE ? "" : autosaveText()}</span><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="loadWindow()">📂 Sauvegardes</button><button onclick="newGameScreen(true)">Nouvelle partie</button></header>
   ${d && d.kind === "space" ? `<div class="banner">${esc(me.name)} — ${esc(d.title)} : cliquez une case entourée.</div>` : ""}
   ${peek && d ? `<div class="banner">Choix en attente <button onclick="peek=false;renderOverlay()">Revenir au choix</button></div>` : ""}
   <main><div class="col" id="side">${S.players.map(playerHTML).join("")}${actionPanel()}</div>

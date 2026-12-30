@@ -37,12 +37,13 @@ function closeLocal() {
 
 /* ---------- accueil et salon ---------- */
 function home(message = "") {
-  local = "home"; S = null; lobby = null; hybrid = false; veil = false; forgetFeed();
+  local = "home"; S = null; lobby = null; hybrid = false; veil = false; resume = null; forgetFeed();
   $("#app").innerHTML = ""; drawNav();
   modal(`<h2>Mars</h2>${message ? `<p>${esc(message)}</p>` : ""}<div class="opts">
     <input id="me" placeholder="Votre nom" maxlength="20" value="${esc(myName)}">
     <button class="primary" onclick="createGame()">Créer une partie (hôte)</button>
     <button onclick="joinList()">Rejoindre une partie</button>
+    <button onclick="myName = $('#me').value.trim() || myName; loadWindow()">📂 Mes sauvegardes</button>
     </div>`);
 }
 function readName() {
@@ -89,13 +90,13 @@ function drawLobby() {
   local = "lobby";
   const typed = $("#localname")?.value || "", typing = document.activeElement?.id === "localname";
   const list = lobby.players.map((n, i) => `<p class="lobbyname" style="color:${COLORS[i]}">${lobby.mine.includes(i) ? `<button class="swatch" title="Choisir la couleur" style="background:${COLORS[i]}" onclick="lobbyColor(${i})">🎨</button>` : `<span class="swatch" style="background:${COLORS[i]}"></span>`}<b>${esc(n)}${lobby.mine.includes(i) ? lobby.mine.length > 1 ? " 📱" : " (vous)" : ""}</b></p>`).join("");
-  modal(`<h2>Salon — ${lobby.players.length} joueur(s) sur 5</h2>${lobby.host ? invite() : ""}${list}${hybridHTML()}<div class="opts">${lobby.host ? `
+  modal(`<h2>Salon — ${lobby.players.length} joueur(s) sur 5</h2>${lobby.host ? invite() : ""}${list}${lobby.host ? resumeHTML() : ""}${hybridHTML()}<div class="opts">${lobby.host ? `
     <label><input type="checkbox" ${options.prelude ? "checked" : ""} onchange="options.prelude=this.checked"> Avec les préludes</label>
     <label><input type="checkbox" ${options.draft ? "checked" : ""} onchange="options.draft=this.checked"> Draft des cartes</label>
     ${setupHTML()}
     ${banButton()}
     <button class="primary" onclick="startGame()">Commencer la partie</button>
-    <button onclick="loadWindow()">📂 Reprendre une sauvegarde</button>` : "<p>En attente de l'hôte…</p>"}
+    <button onclick="loadWindow()">📂 Sauvegardes</button>` : "<p>En attente de l'hôte…</p>"}
     <button onclick="leave()">Quitter</button></div>`);
   const field = $("#localname");
   if (field) { field.value = typed; if (typing) field.focus(); }
@@ -142,19 +143,36 @@ function startGame() {
 /* ---------- sauvegardes (sur le téléphone hôte) ---------- */
 saveWindow = function () {
   local = "save";
+  library({op: "list"});
   modal(`<h2>Sauvegarder la partie</h2><div class="opts"><input id="savename" maxlength="40" value="Partie génération ${S.generation}">
     <button class="primary" onclick="save()">Sauvegarder</button><button onclick="closeLocal()">Annuler</button></div>`);
 };
-save = function () { api("save", {name: $("#savename").value}); };
-loadWindow = function () { local = "load"; api("saves"); };
-function drawSaves(list) {
-  saves = list;
-  modal(`<h2>Reprendre une partie</h2><div class="opts">${list.map((s, i) => `<button onclick="loadGame(${i})"><b>${esc(s.name)}</b><br><small>${esc(s.players.join(" / "))} · génération ${s.generation} · ${esc(s.date)}</small></button>`).join("") || "<p>Aucune sauvegarde.</p>"}
-    <button onclick="closeLocal()">Retour</button></div>`);
+save = async function () {
+  const name = $("#savename").value;
+  if (saves.some(s => s.name === name.trim()) && !await confirmBox("Remplacer la sauvegarde ?", "« " + name + " » existe déjà.", "Remplacer", "Annuler", "💾")) return;
+  api("save", {name});
+};
+library = msg => Native.library(JSON.stringify(msg));
+loadWindow = function () { local = "load"; opening = true; library({op: "list"}); };
+canLoad = () => !S;  // en pleine partie, on repasse par le salon
+closeSaves = () => closeLocal();
+if (!window.PC) { saveFile = (name, text) => Native.saveFile(name, text); openFile = () => Native.openFile(); }
+/* Reprendre depuis l'accueil : on ouvre d'abord un salon, la partie choisie attend les joueurs. */
+let resume = null;
+const loadHere = loadGame;
+loadGame = function (i) {
+  if (lobby) return loadHere(i);
+  resume = saves[i];
+  createGame();
+};
+function resumeHTML() {
+  if (!resume) return "";
+  const need = resume.humans, ready = lobby.players.length === need.length;
+  return `<div class="save"><div><b>▶ ${esc(resume.name)}</b><small>${need.length} joueur(s) : ${esc(need.join(", "))}</small></div><button class="primary" ${ready ? "" : "disabled"} onclick="api('load', {name: resume.name})">${ready ? "Reprendre cette partie" : `${lobby.players.length} / ${need.length} joueurs`}</button></div>`;
 }
 newGameScreen = async function () {
   if (!S.host) return leave();
-  if (S.over || await confirmBox("Retourner au salon ?", "La partie non sauvegardée sera perdue.", "Retour au salon", "Annuler", "🚪")) api("quit");
+  if (S.over || await confirmBox("Retourner au salon ?", "La partie reprendra à sa dernière sauvegarde. Sauvegardez pour ne rien perdre.", "Retour au salon", "Annuler", "🚪")) api("quit");
 };
 async function quitGame() {
   if (await confirmBox("Quitter la partie ?", "Vous pourrez la rejoindre avec le même nom.", "Quitter", "Rester", "🚪")) leave();
@@ -165,8 +183,9 @@ async function onBack() {
   if ($("#palette")) return $("#palette").remove();
   if ($("#zoom").innerHTML) return zoom();
   if ($("#bans")) return closeBans();
+  if (local === "load") return closeSaves();
   if (!S && !lobby) return Native.quit();
-  if (await confirmBox("Quitter le jeu ?", (S || lobby).host ? "Une partie non sauvegardée sera perdue." : "Vous pourrez rejoindre la partie avec le même nom.", "Quitter", "Rester", "🚪")) Native.quit();
+  if (await confirmBox("Quitter le jeu ?", (S || lobby).host ? "La partie reprendra à sa dernière sauvegarde." : "Vous pourrez rejoindre la partie avec le même nom.", "Quitter", "Rester", "🚪")) Native.quit();
 }
 
 /* ---------- messages reçus ---------- */
@@ -185,7 +204,7 @@ function onNative(msg) {
     if (!S && local !== "load") drawLobby();
   } else if (msg.type === "state") {
     const prev = S, s = msg.data, flipped = s.mine.length > 1 && s.viewer !== S?.viewer, same = S && S.viewer === s.viewer && S.move === s.move && S.decision && s.decision && S.decision.title === s.decision.title;
-    S = s;
+    S = s; resume = null;
     useColors(S.colors);
     if (!same) { picks = []; picks2 = []; peek = false; }
     $("#palette")?.remove();
@@ -203,8 +222,10 @@ function onNative(msg) {
     S = null; wasMine = false; veil = false; $("#app").innerHTML = ""; drawNav(); forgetFeed();
   } else if (msg.type === "catalog") {
     gotCatalog(msg);
-  } else if (msg.type === "saves") {
-    if (local === "load") drawSaves(msg.saves);
+  } else if (msg.type === "library") {
+    gotLibrary(msg);
+  } else if (msg.type === "file") {
+    gotFile(msg.name, msg.text);
   } else if (msg.type === "saved") {
     modal(`<h2>Partie sauvegardée</h2><p>${esc(msg.name)}</p><button class="primary" onclick="closeLocal()">Continuer</button>`);
   } else if (msg.type === "error") {
@@ -234,7 +255,7 @@ render = function () {
   if (S.offline.length) note += ` · Déconnecté : ${S.offline.join(", ")}`;
   if (note) header.insertAdjacentHTML("afterend", `<div class="notice ${mine ? "mine" : ""}">${esc(note)}</div>`);
   if (S.mine.length > 1) header.insertAdjacentHTML("afterend", `<div class="seats"><small>📱 Cet appareil</small>${S.mine.map(i => `<button class="${i === S.viewer ? "on" : ""}" style="--pc:${COLORS[i]}" ${i === S.viewer ? "" : `onclick="api('view', {seat: ${i}})"`}>${esc(S.players[i].name)}</button>`).join("")}</div>`);
-  $("#side").insertAdjacentHTML("beforeend", `<div class="game-buttons">${S.host ? '<button onclick="showInvite()">Code / QR</button><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="newGameScreen()">Retour au salon</button>' : '<button onclick="quitGame()">Quitter</button>'}</div>`);
+  $("#side").insertAdjacentHTML("beforeend", `<div class="game-buttons">${S.host ? '<button onclick="showInvite()">Code / QR</button><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="loadWindow()">📂 Sauvegardes</button><button onclick="newGameScreen()">Retour au salon</button>' : '<button onclick="quitGame()">Quitter</button>'}</div>${S.host ? `<p class="autosave">${autosaveText()}</p>` : ""}`);
   drawNav();
   fitHeader();  // la barre a grandi avec les ressources : les bulles se placent dessous
   scrollTo(0, y);

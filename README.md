@@ -34,7 +34,9 @@ Pendant la partie, le téléphone hôte s'appelle « Mars-1234 » en Bluetooth ;
 
 À savoir :
 - L'hôte garde l'application ouverte ; la partie vit sur son téléphone.
-- Sauvegarde manuelle : onglet « Joueurs » de l'hôte. Pour reprendre, rassemblez le même nombre de joueurs.
+- Sauvegarde automatique à la fin de chaque génération, sur l'appareil hôte, et sauvegarde manuelle dans l'onglet « Joueurs ». Pour
+  reprendre, rassemblez le même nombre de joueurs.
+- « Mes sauvegardes » (accueil ou salon) : voir, reprendre, supprimer, exporter ou importer un fichier, y compris entre téléphone et PC.
 - Un invité déconnecté reprend sa place en rejoignant avec le même nom.
 
 ## Version PC (Windows)

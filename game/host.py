@@ -5,11 +5,10 @@ Chaque fonction renvoie une liste de [connexion, message]. La connexion de l'hô
 """
 import json
 import random
-import re
-import time
 from pathlib import Path
 
 import engine
+from saves import Saves
 from view import (PALETTE, add_ais, ai_table, ai_turn, answer, automa_level, catalog, check_colors, new_game,
                   player_colors, replay, score_setting, state)
 
@@ -20,7 +19,7 @@ MAX_PLAYERS = 5
 
 class Host:
     def __init__(self, saves_dir):
-        self.saves = Path(saves_dir)
+        self.saves = Saves(saves_dir)
         # connexion -> {id, names, colors, seat}, dans l'ordre d'arrivée. Mode hybride : plusieurs noms sur un téléphone.
         self.members = {}  # seat : la place affichée en ce moment sur ce téléphone
         self.seats = []    # pendant la partie : {id, name, moves}
@@ -80,6 +79,7 @@ class Host:
         data.update(move=self.seats[seat]["moves"], host=conn == LOCAL, offline=offline,
                     waiting=list(dict.fromkeys(pending)), mine=self.seats_of(conn),
                     colors=player_colors(self.meta), tick=len(self.history),
+                    autosave=self.saves.last if conn == LOCAL else None,
                     ai=[i for i, s in enumerate(self.seats) if s["id"] == AI], thinking=ai_turn(self.game, self.table))
         self.send(conn, "state", data=data)
 
@@ -162,7 +162,7 @@ class Host:
                 member["colors"][i] = next(k for k in range(PALETTE) if k not in self.all_colors())
 
     def request(self, conn, path, body):
-        if path in ("new", "load", "save", "saves", "quit", "catalog", "tick") and conn != LOCAL:
+        if path in ("new", "load", "save", "quit", "catalog", "tick") and conn != LOCAL:
             raise ValueError("Réservé au téléphone hôte")
         if path == "catalog":
             self.send(conn, "catalog", **catalog())
@@ -203,9 +203,8 @@ class Host:
             self.game, self.history = new_game(self.meta), []
             self.seats = [{"id": i, "name": n, "moves": 0} for i, n, _, _ in seats]
             self.table = ai_table(self.meta)
+            self.saves.follow(self.game)
             self.broadcast()
-        elif path == "saves":
-            self.send(conn, "saves", saves=self.save_list())
         elif path == "load":
             self.load(body["name"])
         elif path == "quit":
@@ -216,7 +215,7 @@ class Host:
         elif self.game is None:
             raise ValueError("Aucune partie en cours")
         elif path == "save":
-            self.save(body["name"])
+            self.send(LOCAL, "saved", name=self.saves.write(body["name"], self.game, self.meta, self.history))
         elif path == "view":  # mode hybride : regarder la main d'un autre joueur de ce téléphone
             if body["seat"] not in self.seats_of(conn):
                 raise ValueError("Ce joueur n'est pas sur ce téléphone")
@@ -226,7 +225,7 @@ class Host:
             seat = ai_turn(self.game, self.table)
             if seat is not None and body.get("n") == len(self.history):
                 self.history.append(self.table.move(self.game, self.history, seat))
-                self.broadcast()
+                self.played()
         elif path in ("answer", "act"):
             seat = body.get("seat")
             if seat not in self.seats_of(conn) or body.get("move") != self.seats[seat]["moves"]:
@@ -241,35 +240,17 @@ class Host:
                 self.game.act(body["action"])
                 self.history.append(["act", body["action"]])
             self.seats[seat]["moves"] += 1
-            self.broadcast()
+            self.played()
         else:
             raise ValueError("Demande inconnue")
 
     # ---------------------------------------------------------------- sauvegardes
-    def save_path(self, name):
-        name = re.sub(r"[^\w \-]", "", str(name)).strip()[:40] or "partie"
-        return self.saves / f"{name}.json"
-
-    def save(self, name):
-        self.saves.mkdir(parents=True, exist_ok=True)
-        path = self.save_path(name)
-        path.write_text(json.dumps({"date": time.strftime("%d/%m/%Y %H:%M"), "generation": self.game.generation,
-                                    "meta": self.meta, "history": self.history}), encoding="utf-8")
-        self.send(LOCAL, "saved", name=path.stem)
-
-    def save_list(self):
-        out = []
-        for f in sorted(self.saves.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True):
-            try:
-                data = json.loads(f.read_text(encoding="utf-8"))
-                out.append({"name": f.stem, "date": data["date"], "generation": data["generation"],
-                            "players": data["meta"]["names"]})
-            except (OSError, ValueError, KeyError):
-                continue
-        return out
+    def played(self):
+        self.saves.after_move(self.game, self.meta, self.history)
+        self.broadcast()
 
     def load(self, name):
-        data = json.loads(self.save_path(name).read_text(encoding="utf-8"))
+        data = self.saves.read(name)
         ais = data["meta"].get("ais") or [None] * len(data["meta"]["names"])
         names = [n for n, level in zip(data["meta"]["names"], ais) if not level]
         free = [(m["id"], n) for m in self.members.values() for n in m["names"]]
@@ -288,6 +269,7 @@ class Host:
         self.seats = [{"id": AI if level else next(humans)[0], "name": n, "moves": 0}
                       for n, level in zip(self.meta["names"], ais)]
         self.table = ai_table(self.meta)
+        self.saves.follow(game, name if data.get("auto") else None)
         self.broadcast()
 
 
@@ -299,6 +281,12 @@ def setup(data_dir, saves_dir):
     global HOST
     engine.DATA = Path(data_dir)
     HOST = Host(saves_dir)
+
+
+def library(data_dir, saves_dir, line):
+    """Fenêtre des sauvegardes : marche aussi sans partie ouverte, sur n'importe quel téléphone."""
+    engine.DATA = Path(data_dir)
+    return json.dumps(Saves(saves_dir).ask(json.loads(line)))
 
 
 def receive(conn, line):

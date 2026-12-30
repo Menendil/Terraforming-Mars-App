@@ -7,7 +7,7 @@ const native = (call, ...args) => {   // l'une après l'autre, dans l'ordre
 };
 window.Native = {
   startHost: value => native("start_host", value), find: value => native("find", value), join: value => native("join", value),
-  send: line => native("send", line), leave: () => native("leave"), vibrate() { document.title = "● À vous — Mars"; }
+  send: line => native("send", line), leave: () => native("leave"), library: line => native("library", line), vibrate() { document.title = "● À vous — Mars"; }
 };
 addEventListener("focus", () => document.title = "Mars");
 addEventListener("pointerdown", () => document.title = "Mars");

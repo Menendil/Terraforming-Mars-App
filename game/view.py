@@ -87,7 +87,8 @@ def replay(data):
     game = new_game(data["meta"])
     for kind, value in data["history"]:
         if kind == "answer":
-            game.answer(*value) if game.parallel else game.answer(value)
+            # [choix, place] à plusieurs appareils, [choix] sur un seul : une partie peut passer de l'un à l'autre
+            game.answer(*value) if value and isinstance(value[0], list) else game.answer(value)
         else:
             game.act(value)
     return game

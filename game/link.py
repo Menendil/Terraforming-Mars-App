@@ -7,6 +7,7 @@ import queue
 import threading
 
 from host import LOCAL, Host
+from saves import Saves
 
 
 def shut(sock):
@@ -97,7 +98,7 @@ class Link:
             page.put(text)
 
     def call(self, name, args):
-        if name not in ("start_host", "find", "devices", "join", "send", "leave"):
+        if name not in ("start_host", "find", "devices", "join", "send", "leave", "library"):
             raise ValueError("Demande inconnue")
         try:
             getattr(self, name)(*map(str, args))
@@ -186,6 +187,9 @@ class Link:
         self.emit("devices", devices=self.backend().paired())
 
     # ------------------------------------------------------------ commun
+    def library(self, text):
+        self.to_page(json.dumps(Saves(self.saves).ask(json.loads(text)), ensure_ascii=False))
+
     def send(self, text):
         if self.game:
             self.receive(self.session, LOCAL, text)
