@@ -1,8 +1,11 @@
 """Vérifications : chaque carte jouée une fois, puis des parties complètes au hasard.
 Lancer : python test.py"""
+import json
 import random
 import sys
+from copy import deepcopy
 
+import special
 import texts
 import view
 from engine import Game, load, special_actions
@@ -471,6 +474,68 @@ def shown_on_cards():
     assert ranking(g, award) == [[1, 1, 25], [1, 2, 25], [3, 0, 20]]
 
 
+def forecasts():
+    """Effets variables : la valeur annoncée est celle que donne le moteur quand on joue la carte."""
+    from forecast import forecast, varies
+    every = load("cartes") + load("extensions")
+    checked = set()
+    for seed in range(30):
+        g = Game(["A", "B", "C"], seed=seed, ext=ALL)
+        rng = random.Random(seed)
+        for _ in range(60 + 25 * seed):
+            if g.over:
+                break
+            if not choose_randomly(g, rng):
+                g.act(rng.choice(g.turn_actions()))
+        while not g.over and g.pending():
+            choose_randomly(g, rng)
+        if g.over:
+            continue
+        p = g.players[g.active]
+        p.played = [c for c in p.played if c["name"] not in ("Suitable Infrastructure",)]
+        for card in every:
+            if any(c["name"] == card["name"] for c in p.played):
+                continue
+            state = json.dumps([[q.res, q.prod, q.tr, q.resources, [c["name"] for c in q.played + q.hand]] for q in g.players])
+            rows = forecast(g, p, card)
+            assert state == json.dumps([[q.res, q.prod, q.tr, q.resources, [c["name"] for c in q.played + q.hand]] for q in g.players]), card["name"]
+            b = card.get("behavior") or {}
+            for kind, now in (("production", p.prod), ("stock", p.res)):
+                told = {r["res"]: r["n"] for r in rows if r["kind"] == kind and not r["action"] and r["who"] is None and not r["most"]}
+                if not told:
+                    assert not any(varies(v) for v in b.get(kind, {}).values()), card["name"]
+                    continue
+                # le même effet, joué pour de bon dans une copie
+                s = deepcopy(g)
+                q = s.players[p.index]
+                before = dict(q.prod if kind == "production" else q.res)
+                q.played.append(card)
+                fixed = {r: v for r, v in b.get(kind, {}).items() if not varies(v)}
+                s.apply_behavior(q, card, {kind: b.get(kind, {})})
+                if card["name"] in special.PLAY and card["name"] != "Shipment to Earth":
+                    s._collect(lambda: special.PLAY[card["name"]](s, q, card))
+                after = q.prod if kind == "production" else q.res
+                for r, n in told.items():
+                    if card["name"] != "Productive Outpost":
+                        assert after[r] - before[r] == n + fixed.get(r, 0), (card["name"], r, n, after[r] - before[r])
+                        checked.add(card["name"])
+    assert len(checked) > 35, len(checked)
+    g = Game(["A", "B"], seed=1)
+    while g.pending():
+        choose_randomly(g, random.Random(1))
+    p, q = g.players
+    cards = {c["name"]: c for c in every}
+    told = lambda name: [(r["kind"], r["res"], r["n"], r["who"]) for r in forecast(g, p, cards[name])]
+    q.res["plants"], q.played = 2, []
+    assert told("Asteroid") == [("stock", "plants", -2, 1)]
+    q.res["plants"] = 0
+    assert told("Asteroid") == [("none", None, 0, None)]
+    g.temperature = 6
+    assert ("tr", None, 1, None) in told("Deimos Down")
+    p.played = [cards["Io Mining Industries"]]
+    assert told("Terraforming Ganymede") == [("tr", None, 3, None)] and told("Water Import From Europa") == [("vp", None, 2, None)]
+
+
 def test_mode():
     """Mode test : l'humain choisit parmi tout, l'IA garde son tirage, et rien n'est pioché deux fois."""
     for parallel in (True, False):
@@ -791,6 +856,7 @@ if __name__ == "__main__":
     prelude2_rules()
     hidden_scores()
     shown_on_cards()
+    forecasts()
     test_mode()
     new_maps()
     table_rules()

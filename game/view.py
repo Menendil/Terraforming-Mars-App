@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import ai
 import texts
 from automa import LEVELS
+from forecast import forecast
 from engine import COLONIES, FR, LIMITS, MECHANICS, STANDARDS, Game, load, special_actions
 
 PALETTE = 20  # nombre de couleurs proposées (voir PALETTE dans app.js)
@@ -188,6 +189,8 @@ def offered(g, card, p, once=True):
     out = card_view(g, card, p, once)
     if card.get("cost") is not None:
         out["avail"] = availability(g, p, card)
+        with as_started(g, p):
+            out["now"] = forecast(g, p, card)
     return out
 
 

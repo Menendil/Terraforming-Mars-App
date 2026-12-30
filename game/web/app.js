@@ -388,10 +388,24 @@ function playHTML(c) {
   return s ? `<div class="can-play ${s.k}"><b>${s.icon} ${s.label}</b>${s.why.map(w => `<span>${esc(w)}</span>`).join("")}</div>` : "";
 }
 const PLAY_LEGEND = `<div class="playlegend"><span class="ok">✓ Jouable</span><span class="money">💰 Trop chère</span><span class="player">👤 Condition à remplir</span><span class="wait">⏳ Mars pas prête</span><span class="never">⛔ Injouable</span></div>`;
+/* Effet variable : ce que la carte donne ou fait perdre si on la joue maintenant. */
+function nowHTML(c) {
+  if (!c.now?.length) return "";
+  const row = x => {
+    const label = `${x.most ? "max " : ""}${x.n > 0 ? "+" : x.n < 0 ? "−" : ""}${Math.abs(x.n)}`;
+    if (x.kind === "none") return `<span class="zero">aucun effet</span>`;
+    const icon = {production: () => prodBox(resIcon(x.res)), stock: () => resIcon(x.res), tr: () => ICON.tr, cards: () => ICON.card, delegates: () => ICON.delegate, vp: () => "<b>PV</b>",
+      held: () => x.res === "here" ? (ICON[String(c.resourceType).toLowerCase()] || ICON.resource) : x.res === "Microbe" ? tagIcon("microbe") : ICON[String(x.res).toLowerCase()] || ICON.resource}[x.kind]();
+    const who = x.who == null ? "" : `<i style="--pc:${COLORS[x.who]}">${esc(S.players[x.who].name)}</i>`;
+    return `<span class="${x.n ? "" : "zero"}">${who}<b>${label}</b>${icon}</span>`;
+  };
+  const part = (rows, title) => rows.length ? `<div><small>${title}</small>${rows.map(row).join("")}</div>` : "";
+  return `<div class="now" title="Valeur actuelle de l'effet variable">${part(c.now.filter(x => !x.action), "Maintenant")}${part(c.now.filter(x => x.action), "Action, maintenant")}</div>`;
+}
 function cardHTML(c, cls = "", attrs = "") {
   return `<div class="card ${c.type} ${cls} ${playState(c)?.k === "never" ? "dead" : ""}" ${attrs}><header>${c.cost != null ? `<span class="cost">${c.price ?? c.cost}</span>` : ""}<span class="tg">${tagRow(c)}</span></header>
   <div class="title">${esc(c.name)}</div>${playHTML(c)}${deal(c)}${art(c)}${c.req ? `<div class="req" title="Requiert : ${esc(c.req)}">${reqHTML(c)}</div>` : ""}
-  <div class="fx">${iconsHTML(c)}</div><div class="txt">${esc(c.text)}</div><div class="foot"><span class="kind">${KIND[c.type]}</span>${c.money != null ? `<span>Départ : ${c.money} M€</span>` : ""}${c.resources != null ? `<span>● ${c.resources} ${esc(c.resourceType)}</span>` : ""}${vpBadge(c)}</div></div>`;
+  <div class="fx">${iconsHTML(c)}</div>${nowHTML(c)}<div class="txt">${esc(c.text)}</div><div class="foot"><span class="kind">${KIND[c.type]}</span>${c.money != null ? `<span>Départ : ${c.money} M€</span>` : ""}${c.resources != null ? `<span>● ${c.resources} ${esc(c.resourceType)}</span>` : ""}${vpBadge(c)}</div></div>`;
 }
 
 /* ---------- rappel des cartes à usage unique, zoom ---------- */
