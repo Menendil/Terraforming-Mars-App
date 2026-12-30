@@ -104,6 +104,149 @@
       "counter": "events",
       "min": 5,
       "map": "Elysium"
+    },
+    {
+      "name": "Aménageur",
+      "desc": "3 tuiles spéciales",
+      "counter": "special_tiles",
+      "min": 3,
+      "map": "Utopia Planitia"
+    },
+    {
+      "name": "Pionnier",
+      "desc": "4 colonies",
+      "counter": "colonies",
+      "min": 4,
+      "map": "Utopia Planitia",
+      "needs": "colonies"
+    },
+    {
+      "name": "Commerçant",
+      "desc": "3 sortes de ressources sur vos cartes",
+      "counter": "resource_kinds",
+      "min": 3,
+      "map": "Utopia Planitia"
+    },
+    {
+      "name": "Métallurgiste",
+      "desc": "Productions d'acier et de titane : 6 en tout",
+      "counter": "production:steel+titanium",
+      "min": 6,
+      "map": "Utopia Planitia"
+    },
+    {
+      "name": "Chercheur",
+      "desc": "4 badges science",
+      "counter": "tag:science",
+      "min": 4,
+      "map": "Utopia Planitia"
+    },
+    {
+      "name": "Agronome",
+      "desc": "4 badges plante",
+      "counter": "tag:plant",
+      "min": 4,
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Astronaute",
+      "desc": "4 badges espace",
+      "counter": "tag:space",
+      "min": 4,
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Géologue",
+      "desc": "3 tuiles sur ou à côté d'un volcan",
+      "counter": "volcanic_tiles",
+      "min": 3,
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Ingénieur",
+      "desc": "Productions d'énergie et de chaleur : 10 en tout",
+      "counter": "production:energy+heat",
+      "min": 10,
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Fermier",
+      "desc": "5 animaux et microbes sur vos cartes",
+      "counter": "bio_resources",
+      "min": 5,
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Planétologue",
+      "desc": "2 badges Terre, 2 Vénus et 2 jovien",
+      "counter": "planet_tags",
+      "min": 2,
+      "map": "Terra Cimmeria",
+      "needs": "venus"
+    },
+    {
+      "name": "Architecte",
+      "desc": "3 badges ville",
+      "counter": "tag:city",
+      "min": 3,
+      "map": "Terra Cimmeria"
+    },
+    {
+      "name": "Garde-côte",
+      "desc": "3 tuiles près d'un océan",
+      "counter": "shore_tiles",
+      "min": 3,
+      "map": "Terra Cimmeria"
+    },
+    {
+      "name": "Forestier",
+      "desc": "Production de plantes 3",
+      "counter": "production:plants",
+      "min": 3,
+      "map": "Terra Cimmeria"
+    },
+    {
+      "name": "Financier",
+      "desc": "Production de M€ 12",
+      "counter": "production:megacredits",
+      "min": 12,
+      "map": "Terra Cimmeria"
+    },
+    {
+      "name": "Terrien",
+      "desc": "5 badges Terre",
+      "counter": "tag:earth",
+      "min": 5,
+      "map": "Amazonis Planitia"
+    },
+    {
+      "name": "Façonneur",
+      "desc": "1 ville, 1 forêt et 1 tuile spéciale",
+      "counter": "tile_kinds",
+      "min": 3,
+      "map": "Amazonis Planitia"
+    },
+    {
+      "name": "Marchand",
+      "desc": "3 de chaque ressource, une fois le jalon payé",
+      "counter": "full_stock",
+      "min": 6,
+      "map": "Amazonis Planitia"
+    },
+    {
+      "name": "Mécène",
+      "desc": "3 cartes vertes ou bleues à 20 M€ ou plus",
+      "counter": "expensive_cards",
+      "min": 3,
+      "map": "Amazonis Planitia"
+    },
+    {
+      "name": "Lobbyiste",
+      "desc": "Vos 7 délégués placés dans les partis",
+      "counter": "delegates",
+      "min": 7,
+      "map": "Amazonis Planitia",
+      "needs": "turmoil"
     }
   ],
   "awards": [
@@ -196,6 +339,126 @@
       "desc": "Le plus haut NT",
       "counter": "tr",
       "map": "Elysium"
+    },
+    {
+      "name": "Banlieusard",
+      "desc": "Le plus de tuiles au bord du plateau",
+      "counter": "edge_tiles",
+      "map": "Utopia Planitia"
+    },
+    {
+      "name": "Investisseur",
+      "desc": "Le plus de badges Terre",
+      "counter": "tag:earth",
+      "map": "Utopia Planitia"
+    },
+    {
+      "name": "Botaniste",
+      "desc": "La plus grosse production de plantes",
+      "counter": "production:plants",
+      "map": "Utopia Planitia"
+    },
+    {
+      "name": "Créateur d'entreprises",
+      "desc": "Le plus de cartes vertes et bleues à 10 M€ ou moins",
+      "counter": "cheap_cards",
+      "map": "Utopia Planitia"
+    },
+    {
+      "name": "Métropolitain",
+      "desc": "Le plus de villes",
+      "counter": "cities",
+      "map": "Utopia Planitia"
+    },
+    {
+      "name": "Voyageur",
+      "desc": "Le plus de badges jovien et Terre",
+      "counter": "tags:jovian+earth",
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Paysagiste",
+      "desc": "Le plus grand groupe de tuiles voisines",
+      "counter": "largest_group",
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Montagnard",
+      "desc": "Le plus de tuiles loin des océans",
+      "counter": "inland_tiles",
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Promoteur",
+      "desc": "Le plus d'événements joués",
+      "counter": "events",
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Forgeron",
+      "desc": "Les plus grosses productions d'acier et de titane",
+      "counter": "production:steel+titanium",
+      "map": "Vastitas Borealis"
+    },
+    {
+      "name": "Électricien",
+      "desc": "Le plus de badges énergie",
+      "counter": "tag:power",
+      "map": "Terra Cimmeria"
+    },
+    {
+      "name": "Fondateur",
+      "desc": "Le plus de tuiles à côté de tuiles spéciales",
+      "counter": "near_special",
+      "map": "Terra Cimmeria"
+    },
+    {
+      "name": "Capitaine d'industrie",
+      "desc": "La plus grosse production totale, sans les M€",
+      "counter": "production:steel+titanium+plants+energy+heat",
+      "map": "Terra Cimmeria"
+    },
+    {
+      "name": "Zoologiste",
+      "desc": "Le plus d'animaux et de microbes",
+      "counter": "bio_resources",
+      "map": "Terra Cimmeria"
+    },
+    {
+      "name": "Prévisionniste",
+      "desc": "Le plus de cartes à prérequis",
+      "counter": "with_requirements",
+      "map": "Terra Cimmeria"
+    },
+    {
+      "name": "Collectionneur",
+      "desc": "Le plus de sortes de ressources, en stock et sur vos cartes",
+      "counter": "all_kinds",
+      "map": "Amazonis Planitia"
+    },
+    {
+      "name": "Innovateur",
+      "desc": "Le plus de cartes jouées, événements compris",
+      "counter": "played_cards",
+      "map": "Amazonis Planitia"
+    },
+    {
+      "name": "Constructeur",
+      "desc": "Le plus de colonies et de villes",
+      "counter": "towns",
+      "map": "Amazonis Planitia"
+    },
+    {
+      "name": "Fabricant",
+      "desc": "Les plus grosses productions d'acier et de chaleur",
+      "counter": "production:steel+heat",
+      "map": "Amazonis Planitia"
+    },
+    {
+      "name": "Physicien",
+      "desc": "Le plus de badges science et espace",
+      "counter": "tags:science+space",
+      "map": "Amazonis Planitia"
     }
   ]
 }

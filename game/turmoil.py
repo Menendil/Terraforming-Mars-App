@@ -350,7 +350,7 @@ def rain(g, p, inf):
     lost = min(10, p.res["megacredits"])
     g.later(g.choose, p, "Pluie corrosive : que perdre ?",
             [(f"{lost} M€", lambda: p.res.update(megacredits=p.res["megacredits"] - lost))]
-            + [(f"2 flotteurs de {c['name']}", lambda c=c: g.add_resource(p, c["name"], -2))
+            + [(f"2 flotteurs de {c['name']}", lambda c=c: g.add_resource(p, c["name"], -2), c, p)
                for c in g.holders(p, "Floater", 2)])
 
 
@@ -367,7 +367,7 @@ def diversity(g, p, inf):
        "Reds", "Unity")
 def deserts(g, order):
     from engine import FR, RES
-    if 0 < g.oceans < 9:
+    if g.oceans and g.steps_left("oceans"):
         def dry(sel):
             g.cells[sel[0]["space"]].update(tile=None, owner=None)
             g.oceans -= 1
@@ -466,7 +466,7 @@ def sabotage(g, p, inf):
 
 @event("Snow Cover", "Manteau neigeux", "Température -4 °C. Piochez 1 carte par influence.", "Kelvinists", "Kelvinists")
 def snow(g, order):
-    if g.temperature < 8:
+    if g.steps_left("temperature"):
         g.temperature = max(-30, g.temperature - 4)
     for p in order:
         p.hand += g.draw(g.turmoil.influence(p))

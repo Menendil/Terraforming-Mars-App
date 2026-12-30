@@ -297,3 +297,13 @@ main{display:grid;grid-template-columns:290px minmax(380px,1fr) 280px;align-item
 /* ---------- classement des récompenses ---------- */
 .ranks{display:flex;flex-wrap:wrap;gap:3px 8px;margin-top:3px}.place{display:inline-flex;align-items:center;gap:3px;font-size:11px}
 .place em{font-style:normal;color:var(--muted)}.place b{min-width:20px;text-align:center;border-radius:7px;padding:0 5px;border:2px solid var(--pc);background:color-mix(in srgb,var(--pc) 28%,#1d1116);color:#fff;font-size:12px}
+/* choix d'une carte par un effet */
+.about{display:flex;flex-direction:column;gap:6px;text-align:left;background:linear-gradient(#f3ece0,#ded3c0);color:#2a1a16;border:3px solid #9a9184;border-radius:12px;padding:10px 12px}
+.about.automated{border-color:#3f9a57}.about.active{border-color:#3577c9}.about.event{border-color:#d1492f}.about.prelude{border-color:#d977b0}.about.corporation{border-color:#8a7a60}
+.about:hover{filter:brightness(1.06)}
+.about .top{display:flex;align-items:center;justify-content:space-between;gap:8px}.about .tg{display:flex;gap:2px}.about .tg svg{width:22px;height:22px}
+.about .fx{justify-content:flex-start}.about .facts{display:flex;align-items:center;gap:10px}.about .facts:empty{display:none}
+.about .vp{position:static}.about .held{display:inline-flex;align-items:center;gap:4px}.about .held svg{width:22px;height:22px}
+.about small{color:#5b4a40;opacity:1;font-weight:400;line-height:1.35}
+.about.source{max-width:440px;margin:10px auto;border-style:dashed}
+.about .act{justify-content:flex-start;width:100%;text-align:left}

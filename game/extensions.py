@@ -74,7 +74,7 @@ def neptunian(g, p):
 
 def add_choice(g, p, title, cards, n):
     """Ajoute n ressources à l'une de ces cartes."""
-    g.choose(p, title, [(f"+{n} sur {c['name']}", lambda c=c: g.add_resource(p, c["name"], n)) for c in cards])
+    g.choose(p, title, [(f"+{n} sur {c['name']}", lambda c=c: g.add_resource(p, c["name"], n), c, p) for c in cards])
 
 
 # ------------------------------------------------------------ Vénus
@@ -86,8 +86,8 @@ def scrapping(g, p, card):
 @play("Atmoscoop")
 def atmoscoop(g, p, card):
     g.choose(p, card["name"], [(label, lambda k=k: g.raise_global(p, k, 2))
-                               for k, label, top in (("temperature", "Température +4 °C", 8), ("venus", "Vénus +4 %", 30))
-                               if getattr(g, k) < top])
+                               for k, label in (("temperature", "Température +4 °C"), ("venus", "Vénus +4 %"))
+                               if g.steps_left(k)])
 
 
 @play("Comet for Venus")
@@ -134,7 +134,7 @@ def has_floater(g, p, card):
 
 def lose_floater(g, p):
     g.choose(p, "Retirer 1 flotteur de quelle carte ?",
-             [(c["name"], lambda c=c: g.add_resource(p, c["name"], -1)) for c in g.holders(p, "Floater", 1)])
+             [(c["name"], lambda c=c: g.add_resource(p, c["name"], -1), c, p) for c in g.holders(p, "Floater", 1)])
 
 
 @play("Stratospheric Birds")
@@ -308,8 +308,8 @@ def shuttle_cost(p):
     return max(0, 12 - p.tags("venus", wild=True))
 
 
-ACTIONS["Venus Shuttles"] = (lambda g, p, c: g.venus < 30 and g.money(p) >= shuttle_cost(p)
-                            and g.can_afford_tr(p, 2 if g.venus == 14 else 1, shuttle_cost(p)),
+ACTIONS["Venus Shuttles"] = (lambda g, p, c: g.steps_left("venus") and g.money(p) >= shuttle_cost(p)
+                            and g.can_afford_tr(p, 2 if g.tracks["venus"].get(g.venus + 2) == "tr" else 1, shuttle_cost(p)),
                              lambda g, p, c: (g.pay(p, shuttle_cost(p)), g.raise_global(p, "venus", 1)))
 
 
@@ -341,7 +341,7 @@ def can_inspect(g, p, card):
 
 @play("Project Inspection")
 def inspect(g, p, card):
-    g.choose(p, "Refaire quelle action ?", [(c["name"], lambda c=c: g.use_card(p, c["name"])) for c in reusable(g, p)])
+    g.choose(p, "Refaire quelle action ?", [(c["name"], lambda c=c: g.use_card(p, c["name"]), c, p) for c in reusable(g, p)])
 
 
 def hitech(g, p, card):
@@ -395,7 +395,7 @@ def asteroid_rights(g, p, card):
     options = [("Retirer 1 astéroïde : production M€ +1", lambda: use("megacredits", True)),
                ("Retirer 1 astéroïde : +2 titane", lambda: use("titanium", False))] if p.card_resources(card) else []
     if g.money(p) >= 1:
-        options += [(f"1 M€ : +1 astéroïde sur {c['name']}", lambda c=c: add(c)) for c in g.holders(p, "Asteroid")]
+        options += [(f"1 M€ : +1 astéroïde sur {c['name']}", lambda c=c: add(c), c, p) for c in g.holders(p, "Asteroid")]
     g.choose(p, card["name"], options)
 
 
@@ -508,7 +508,7 @@ def can_cyberia(g, p, card):
 @play("Cyberia Systems")
 def cyberia(g, p, card):
     def pick(skip):
-        options = [(c["name"], lambda c=c, b=b: copy(c, b, skip)) for c, b in copyable(g, p, skip)]
+        options = [(c["name"], lambda c=c, b=b: copy(c, b, skip), c, p) for c, b in copyable(g, p, skip)]
         if options:
             g.choose(p, "Copier la production de quelle carte ?", options + [("Terminer", lambda: None)], auto=False)
 
@@ -588,7 +588,7 @@ def can_enrich(g, p, card):
 @play("Soil Enrichment")
 def enrich(g, p, card):
     g.choose(p, "Retirer 1 microbe de quelle carte ?",
-             [(c["name"], lambda c=c: (g.add_resource(p, c["name"], -1), gain(p, "plants", 5)()))
+             [(c["name"], lambda c=c: (g.add_resource(p, c["name"], -1), gain(p, "plants", 5)()), c, p)
               for c in g.holders(p, "Microbe", 1)])
 
 
@@ -688,7 +688,7 @@ def eden(g, p, card, done=()):
         g.later(steps[name])
         g.later(eden, g, p, card, (*done, name))
     g.choose(p, "Project Eden : que faire maintenant ?",
-             [(n, lambda n=n: do(n)) for n in steps if n not in done and (n != "Poser un océan" or g.oceans < 9)])
+             [(n, lambda n=n: do(n)) for n in steps if n not in done and (n != "Poser un océan" or g.steps_left("oceans"))])
 
 
 def rivals(g, p):
@@ -716,7 +716,7 @@ def filled(g, p, skip):
 def applied(g, p, card):
     g.add_resource(p, card["name"], -1)
     g.choose(p, card["name"], [("Gagner " + t, gain(p, r, 1)) for r, t in STOCK.items()]
-             + [(f"+1 sur {c['name']}", lambda c=c: g.add_resource(p, c["name"], 1)) for c in filled(g, p, card["name"])])
+             + [(f"+1 sur {c['name']}", lambda c=c: g.add_resource(p, c["name"], 1), c, p) for c in filled(g, p, card["name"])])
 
 
 ACTIONS["Applied Science"] = (lambda g, p, c: p.card_resources(c) > 0, applied)

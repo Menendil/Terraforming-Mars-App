@@ -2,7 +2,7 @@
 
 Règles : livret « Automa » de FryxGames et implémentation de terraforming-mars/terraforming-mars.
 Il ne paie rien et ne choisit rien : à son tour il révèle une carte, et chaque badge fait avancer une de ses pistes."""
-from engine import RES, Player, load
+from engine import CELL_PRICE, RES, Player, load
 
 LEVELS = {"easy": "facile", "normal": "normal", "hard": "difficile", "brutal": "brutal"}
 SIZE = 18  # dernière case d'une piste
@@ -36,6 +36,30 @@ BOARDS = {
         ("power", _ENERGY),
         ("earth city", ". city . . . city . + city award + city greenery tr4 greenery + . city tr7"),
         ("plant animal microbe", ". . . greenery . greenery greenery + . ocean award temperature tr4 greenery greenery ocean greenery . tr6")],
+    "Utopia Planitia": [
+        ("building", ". . ocean . . tr2 temperature milestone greenery award city . ocean . greenery city temperature . tr5"),
+        ("space", ". . . temperature + . city venus milestone temperature ocean tr2 ocean . temperature . tr4 . tr6"),
+        ("event", ". + . ocean greenery + floater + ocean tr3 award . tr4 temperature greenery + temperature2 . tr5"),
+        ("science", ". + . . city greenery milestone . tr2 + temperature ocean tr3 temperature tr4 + . temperature tr7"),
+        ("power jovian", ". + floater tr3 floater temperature + milestone . temperature greenery + ocean . city greenery . temperature tr8"),
+        ("earth city", ". city . . tr3 city . + city award + city greenery tr4 greenery + . city tr7"),
+        ("plant animal microbe", ". . . greenery . greenery greenery . . ocean award temperature tr3 greenery greenery ocean greenery . tr6")],
+    "Vastitas Borealis": [
+        ("building", ". + ocean . . tr2 temperature milestone greenery award city . ocean . greenery city temperature . tr5"),
+        ("space", ". + . temperature . ocean city venus milestone temperature . tr4 ocean . temperature . tr5 . tr6"),
+        ("event", ". + . ocean greenery + floater + ocean tr3 award . tr5 temperature greenery + temperature2 . tr5"),
+        ("science microbe", ". + . . city . greenery . tr2 milestone temperature ocean tr3 temperature tr4 + >animal temperature tr5"),
+        ("power city", ". + . tr3 . city + milestone . city greenery + ocean . city greenery . temperature tr8"),
+        ("earth jovian", ". city floater . temperature floater . + temperature award + city greenery tr4 greenery + . city tr7"),
+        ("plant animal", ". . greenery . greenery . greenery + . ocean award temperature tr4 greenery greenery ocean greenery . tr8")],
+    "Terra Cimmeria": [
+        ("building", ". . ocean . >power . temperature milestone greenery award city . ocean >power greenery city temperature . tr5"),
+        ("space", ". + . temperature . ocean city venus milestone temperature . tr4 ocean . temperature . tr5 . tr6"),
+        ("event", ". + . ocean greenery + floater + ocean tr3 award . tr4 temperature greenery + temperature2 . tr5"),
+        ("science city", ". + . city . city greenery >event milestone . city ocean tr3 temperature tr4 + . temperature tr7"),
+        ("power", ". + . tr3 . temperature + award . temperature greenery + ocean . city greenery . temperature tr8"),
+        ("earth jovian", ". city floater . temperature floater . + . award + city greenery tr4 greenery + . city tr7"),
+        ("plant animal microbe", ". . . greenery . greenery greenery + . ocean milestone temperature tr4 greenery greenery ocean greenery . tr6")],
 }
 # Production du joueur attaquée -> piste qui recule.
 TRACK_OF = {"steel": "building", "titanium": "space", "megacredits": "event", "energy": "power",
@@ -96,6 +120,7 @@ class Bot(Player):
         self.bonus = game.rng.sample(sorted(BONUS), len(BONUS))
         self.bonus_discard = []
         self.neural = None
+        self.destroyed = 0       # cartes bonus retirées du jeu
         self.fresh = True        # premier tour de la génération
         self.said = (0, 0)       # lignes du journal écrites pendant son dernier tour
 
@@ -185,19 +210,34 @@ class Bot(Player):
         return options[(card[0].get("cost", 0) - 1) % len(options)]
 
     def icons(self, cell):
-        special = "ocean" in cell["bonus"]  # pôle Sud d'Hellas : payer 6 M€ pour un océan
-        if special:
-            return 2.5 if self.can_buy_ocean() else 0
-        return len(cell["bonus"])
+        g, sold = self.game, self.sold(cell)
+        n = (2.5 if self.can_buy(sold) else 0) if sold else len(cell["bonus"])
+        # Icônes en plus, selon l'aide de jeu du plateau et les objectifs de la partie
+        n += (g.board["name"] == "Utopia Planitia" or self.aims("edge_tiles")) and g.on_edge(cell)
+        n += (g.board["name"] == "Vastitas Borealis" or self.aims("volcanic_tiles")) and g.by_volcano(cell)
+        return n + (self.aims("near_special") and any(map(g.is_special, g.neighbours(cell))))
 
-    def can_buy_ocean(self):
-        return self.game.stage != "final_greenery" and self.money >= 6 and self.game.oceans < 9
+    def aims(self, counter):
+        return any(x["counter"] == counter for x in self.game.milestones + self.game.awards)
+
+    @staticmethod
+    def sold(cell):
+        """Le bonus payant d'une case : océan (Hellas) ou température (Vastitas)."""
+        return next((b for b in cell["bonus"] if b in CELL_PRICE), None)
+
+    def can_buy(self, bonus):
+        return self.game.stage != "final_greenery" and self.money >= CELL_PRICE[bonus] and self.game.sells(self, bonus)
 
     def best(self, cells, score=lambda c: 0):
-        order = {"Hellas": ("ocean", "polar", "icons"), "Elysium": ("ocean", "icons", "south")}
+        order = {"Hellas": ("ocean", "polar", "icons"), "Elysium": ("ocean", "icons", "south"),
+                 "Terra Cimmeria": ("ocean", "special", "icons"), "Vastitas Borealis": ("icons", "edge", "ocean")}
         rules = {"ocean": lambda c: len(self.near(c, "ocean")), "icons": self.icons,
-                 "polar": lambda c: c["row"] >= 7, "south": lambda c: c["row"] >= 5}
+                 "polar": lambda c: c["row"] >= 7, "south": lambda c: c["row"] >= 5, "edge": self.game.on_edge,
+                 "special": lambda c: any(map(self.game.is_special, self.game.neighbours(c)))}
         names = order.get(self.game.board["name"], ("ocean", "icons"))
+        if self.aims("inland_tiles") and names.index("ocean") < names.index("icons"):  # Montagnard : l'océan après les icônes
+            names = [n for n in names if n != "ocean"]
+            names.insert(names.index("icons") + 1, "ocean")
         if not cells:
             return None
         ranks = [(score(c), *(rules[n](c) for n in names)) for c in cells]
@@ -224,12 +264,13 @@ class Bot(Player):
 
     def cell_bonus(self, cell):
         """1 M€ par icône recouverte et 2 M€ par océan voisin."""
-        if "ocean" not in cell["bonus"]:
+        sold = self.sold(cell)
+        if not sold:
             self.gain(len(cell["bonus"]))
         self.gain(2 * len(self.near(cell, "ocean")))
-        if "ocean" in cell["bonus"] and self.can_buy_ocean():
-            self.res.set(self.money - 6)
-            self.tile("ocean")
+        if sold and self.can_buy(sold):
+            self.res.set(self.money - CELL_PRICE[sold])
+            self.tile("ocean") if sold == "ocean" else self.temperature(1)
 
     # ------------------------------------------------------------- jalons et récompenses
     def meets(self, m):
@@ -242,7 +283,20 @@ class Bot(Player):
                  else self.position("power") >= 5,
                  "all_productions": min(pos) >= 2, "best_production": max(pos) >= 10,
                  "bio_tags": self.position("plant") >= 4, "project_cards": len(projects) >= 15,
-                 "events": len(self.cards) - len(projects) >= 5}
+                 "events": len(self.cards) - len(projects) >= 5,
+                 "special_tiles": self.destroyed >= 3, "colonies": False, "resource_kinds": False, "delegates": False,
+                 "planet_tags": False,  # Vénus, Colonies et Turmoil n'existent pas contre MarsBot
+                 "production:steel+titanium": self.position("building") + self.position("space") >= 7,
+                 "tag:science": self.position("science") >= 4, "tag:plant": self.position("plant") >= 4,
+                 "tag:space": self.position("space") >= 5, "tag:city": self.position("city") >= 6,
+                 "tag:earth": self.position("earth") >= 5,
+                 "production:energy+heat": self.position("power") + self.position("earth") >= 10,
+                 "bio_resources": max(self.position("science"), self.position("plant")) >= 6
+                 if self.game.board["name"] == "Vastitas Borealis" else self.position("plant") >= 7,
+                 "production:plants": self.position("plant") >= 10,
+                 "production:megacredits": self.position("event") >= (10 if self.game.board["name"] == "Terra Cimmeria" else 8),
+                 "tile_kinds": self.game.cities(self.index) and self.game.greeneries(self.index) and self.position("building") >= 5,
+                 "full_stock": min(pos) >= 3, "expensive_cards": sum(c.get("cost", 0) >= 20 for c in self.cards) >= 3}
         if m["counter"] in rules:
             return rules[m["counter"]]
         return self.game.measure_board(self, m["counter"]) >= m["min"]  # NT, villes, forêts, tuiles
@@ -271,7 +325,14 @@ class Bot(Player):
                    "green_cards": sum(c["type"] == "automated" for c in self.cards), "tag:space": at("space"),
                    "card_resources": self.money // 5, "tag:building": at("building"),
                    "expensive_cards": sum(c.get("cost", 0) >= 20 for c in self.cards),
-                   "resource:steel+energy": at("power") + 5, "tr": max(0, self.tr - 15)}
+                   "resource:steel+energy": at("power") + 5, "tr": max(0, self.tr - 15),
+                   "production:plants": at("plant") - 2, "cheap_cards": sum(c.get("cost", 0) <= 10 for c in self.cards),
+                   "tags:jovian+earth": max(at("jovian"), at("earth")) + 5,
+                   "production:steel+titanium": max(at("building"), at("space")),
+                   "production:steel+titanium+plants+energy+heat": 2 * max(t["pos"] for t in self.tracks),
+                   "bio_resources": at("plant") + 5, "with_requirements": self.money // 7,
+                   "all_kinds": sum(t["pos"] >= 3 for t in self.tracks), "played_cards": len(self.cards),
+                   "production:steel+heat": at("building") + at("power")}
         value = special[counter] if counter in special else self.game.measure_board(self, counter)
         return value - 5 if self.easy else value
 
@@ -360,6 +421,8 @@ class Bot(Player):
         self.say(f"révèle « {BONUS[key][0]} » : {BONUS[key][1]}", "bonus")
         if not getattr(self, "on_" + key)():  # True : la carte quitte la partie
             self.bonus_discard.append(key)
+        else:
+            self.destroyed += 1
 
     def on_meteor(self):
         p = self.game.humans[0]
@@ -457,8 +520,10 @@ class Bot(Player):
 
     def support(self, counter):
         """L'action qui renforce une récompense. False si elle est impossible."""
+        g = self.game
         tag = {"tag:science": "science", "resource:heat": "power", "resource:steel+titanium": "space", "tag:space": "space",
-               "tag:building": "building", "resource:steel+energy": "power"}.get(counter)
+               "tag:building": "building", "resource:steel+energy": "power", "tag:earth": "earth", "production:plants": "plant",
+               "tag:power": "power", "bio_resources": "plant", "events": "event"}.get(counter)
         if counter == "production:megacredits":
             tag = min(("building", "event"), key=self.position)
         if tag:
@@ -466,7 +531,30 @@ class Bot(Player):
                 return False
             self.advance(self.track(tag))
             return True
-        if counter in ("tiles", "greeneries"):
+        pair = {"production:steel+heat": ("building", "power", min), "tags:science+space": ("science", "space", min),
+                "tags:jovian+earth": ("jovian", "earth", max), "production:steel+titanium": ("building", "space", max)}.get(counter)
+        t = pair and pair[2]((self.track(pair[0]), self.track(pair[1])), key=lambda t: t["pos"])
+        if counter in ("production:steel+titanium+plants+energy+heat", "all_kinds"):
+            t = (max if counter.startswith("prod") else min)(self.tracks, key=lambda t: t["pos"])
+        if t:
+            if t["pos"] == SIZE:
+                return False
+            self.advance(t)
+            return True
+        if counter in ("cities", "towns"):
+            return self.tile("city")
+        if counter == "near_special":
+            return self.tile("city", lambda c: any(map(g.is_special, g.neighbours(c))))
+        if counter == "edge_tiles":
+            return self.tile("greenery", g.on_edge)
+        if counter == "inland_tiles":  # sur Vastitas, à l'écart aussi des cases réservées aux océans
+            return self.tile("greenery", lambda c: not any(
+                n["tile"] == "ocean" or n["kind"] == "ocean" and g.board["name"] == "Vastitas Borealis" for n in g.neighbours(c)))
+        if counter == "cheap_cards":
+            return self.draw_project(lambda c: c.get("cost", 0) <= 10)
+        if counter == "played_cards":
+            return self.draw_project(lambda c: True)
+        if counter in ("tiles", "greeneries", "largest_group"):
             return self.tile("greenery")
         if counter == "south_tiles":
             return self.tile("greenery", lambda c: c["row"] >= 5)

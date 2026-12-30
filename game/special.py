@@ -29,7 +29,7 @@ def adjacent(g, cell, tiles):
 
 
 def options_resources(g, p, rtype, n):
-    return [(f"+{n} sur {c['name']}", lambda c=c: g.add_resource(p, c["name"], n))
+    return [(f"+{n} sur {c['name']}", lambda c=c: g.add_resource(p, c["name"], n), c, p)
             for c in g.holders(p, rtype)]
 
 
@@ -77,7 +77,7 @@ def on_card_played(g, owner, card):
         if card.get("resourceType") in ("Animal", "Microbe"):
             for _ in range(n):
                 g.later(g.choose, p, "Viral Enhancers",
-                        [(f"Ressource sur {card['name']}", lambda: g.add_resource(p, card["name"], 1)),
+                        [(f"Ressource sur {card['name']}", lambda: g.add_resource(p, card["name"], 1), card, p),
                          ("Gagner 1 plante", gain(p, "plants", 1))])
         else:
             p.res["plants"] += n
@@ -195,7 +195,7 @@ def special_city(g, p, card):
 
 @can("Artificial Lake")
 def can_lake(g, p, card):
-    return g.oceans >= 9 or bool(g.spaces_for(p, "land"))
+    return not g.steps_left("oceans") or bool(g.spaces_for(p, "land"))
 
 
 @can("Land Claim")
@@ -353,7 +353,7 @@ def virus(g, p, card):
         if q is p or q.has("Protected Habitats"):
             continue
         opts += [(f"{c['name']} ({q.name}) : -{min(2, q.card_resources(c))} animaux",
-                  lambda q=q, c=c: (g.attacked(p, q), g.add_resource(q, c["name"], -2)))
+                  lambda q=q, c=c: (g.attacked(p, q), g.add_resource(q, c["name"], -2)), c, q)
                  for c in g.holders(q, "Animal", 1) if c["name"] != "Pets"]
         if q.res["plants"]:
             opts.append((f"{q.name} : -{min(5, q.res['plants'])} {'M€' if q.bot else 'plantes'}",
@@ -397,7 +397,7 @@ def can_robot(g, p, card):
 @play("Robotic Workforce")
 def robot(g, p, card):
     g.later(g.choose, p, "Copier la production de quelle carte ?",
-            [(c["name"], lambda c=c, b=b: g.apply_behavior(p, c, b)) for c, b in copyable(g, p)])
+            [(c["name"], lambda c=c, b=b: g.apply_behavior(p, c, b), c, p) for c, b in copyable(g, p)])
 
 
 @play("Indentured Workers")

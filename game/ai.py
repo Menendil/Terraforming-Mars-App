@@ -101,7 +101,7 @@ class Judge:
 
     def left(self, g):
         """Générations qui restent après celle-ci (estimation)."""
-        steps = (8 - g.temperature) / 2 + 14 - g.oxygen + 9 - g.oceans
+        steps = sum(map(g.steps_left, ("temperature", "oxygen", "oceans")))
         if steps <= 0:
             return 0
         n, gen, left = len(g.players), g.generation, 0
@@ -122,9 +122,9 @@ class Judge:
         return sum(self.money(k) for k in range(whole)) + (left - whole) * self.money(whole)
 
     def unit(self, g, r):
-        if r == "heat" and g.temperature >= 8:
+        if r == "heat" and not g.steps_left("temperature"):
             return .1
-        if r == "energy" and g.temperature >= 8:
+        if r == "energy" and not g.steps_left("temperature"):
             return .5
         return UNIT[r]
 
@@ -150,9 +150,9 @@ class Judge:
                     if isinstance(n, (int, float)) and n > 0 and g.can_progress(name):
                         total += n * (1 + inc)
             elif kind == "ocean":
-                total += (1 + inc + 3 * c) * (v.get("count", 1) if isinstance(v, dict) else 1) * (g.oceans < 9)
+                total += (1 + inc + 3 * c) * (v.get("count", 1) if isinstance(v, dict) else 1) * (g.steps_left("oceans") > 0)
             elif kind == "greenery":
-                total += 2 + (g.oxygen < 14) * (1 + inc)
+                total += 2 + (g.steps_left("oxygen") > 0) * (1 + inc)
             elif kind == "city":
                 total += 2.2 + 3 * c
             elif kind == "drawCard":
@@ -240,7 +240,7 @@ class Judge:
                 n = p.res[r]
                 if left == 0:
                     n += p.prod[r]
-                    worth = 1.3 / g.plant_cost(p) if over or g.oxygen >= 14 else worth
+                    worth = 1.3 / g.plant_cost(p) if over or not g.steps_left("oxygen") else worth
                     n = n // g.plant_cost(p) * g.plant_cost(p) + .3 * (n % g.plant_cost(p)) if not over else \
                         n // g.plant_cost(p) * g.plant_cost(p)
                 total += n * worth
@@ -277,7 +277,7 @@ class Judge:
             return mine
         now = [g.score(q)["total"] for q in g.players]
         lead = now[me.index] - max(x for i, x in enumerate(now) if i != me.index)
-        steps = (8 - g.temperature) / 2 + 14 - g.oxygen + 9 - g.oceans
+        steps = sum(map(g.steps_left, ("temperature", "oxygen", "oceans")))
         mine -= self.w["close"] * math.tanh(lead / 15) * steps  # en tête : finir ; en retard : faire durer
         return mine - self.w["rival"] * (.7 * max(others) + .3 * sum(others) / len(others))
 
@@ -285,7 +285,7 @@ class Judge:
     def cell(self, g, p, cell, title, left):
         """Intérêt d'une case, en M€."""
         point = 1 / self.money(left)
-        v = sum({"card": 3.5, "ocean": 8}.get(b, UNIT.get(b, 0)) for b in cell["bonus"]) if cell["tile"] is None else 0
+        v = sum({"card": 3.5, "ocean": 8, "temperature": 9, "colony": 9, "any": 1.8, "delegate": 3}.get(b, UNIT.get(b, 0)) for b in cell["bonus"]) if cell["tile"] is None else 0
         around = list(g.neighbours(cell))
         v += 2 * sum(n["tile"] == "ocean" for n in around)
         t = title.lower()
@@ -446,7 +446,7 @@ class Brain:
         for r in card["requirements"]:
             if r.get("max") and any(k in r and getattr(g, k) > r[k] for k in ("temperature", "oxygen", "oceans", "venus")):
                 return 0
-            for k, low, high in (("temperature", -30, 8), ("oxygen", 0, 14), ("oceans", 0, 9), ("venus", 0, 30)):
+            for k, (low, high, _) in g.limits.items():
                 if k in r and not r.get("max"):
                     return max(.15, .85 - 1.1 * (r[k] - getattr(g, k)) / (high - low))
             if "tag" in r:

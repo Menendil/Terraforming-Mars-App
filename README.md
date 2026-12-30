@@ -52,6 +52,13 @@ Seules les cartes projet sont reprises, sauf pour Prélude 2 qui ajoute aussi se
 15 utilisables seuls, 10 avec la mécanique de Vénus, de Colonies ou de Turmoil (Recession est retirée contre MarsBot). Absent : Self-replicating Robots.
 Turmoil ajoute les partis, les délégués et les événements mondiaux (règle de base : une politique et un bonus par parti).
 
+## Plateaux
+
+Sept plateaux : Tharsis, Hellas, Elysium, Utopia Planitia, Vastitas Borealis, Terra Cimmeria et Amazonis Planitia, chacun avec
+ses jalons et ses récompenses. Amazonis Planitia est plus grand (91 cases) et ses pistes sont plus longues : 11 océans, 18 %
+d'oxygène, +14 °C, Vénus à 33 %. Un jalon qui demande une extension absente (Pionnier, Planétologue, Lobbyiste) est remplacé
+par un autre, tiré au hasard.
+
 ## Mode test
 
 Dans les réglages d'une nouvelle partie, « Mode test » laisse chaque humain choisir sa corporation et ses 2 préludes parmi
@@ -66,7 +73,7 @@ qu'elle ne peut pas voir est remélangé. Ses coups sont enregistrés dans la sa
 ## MarsBot (extension Automa)
 
 Seul dans le salon, choisissez MarsBot comme adversaire, en facile, normal, difficile ou brutal. Il suit le livret officiel
-sur les cartes Tharsis, Hellas et Elysium, sans ses corporations. Les règles de Vénus, de Colonies et de Turmoil ne sont pas
+sur toutes les cartes sauf Amazonis Planitia, sans ses corporations. Les règles de Vénus, de Colonies et de Turmoil ne sont pas
 encore gérées contre lui : seules les cartes compatibles s'ajoutent.
 
 ## Contenu

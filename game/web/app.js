@@ -339,12 +339,16 @@ function reqHTML(c) {
 function goalIcon(counter) {
   const [kind, arg] = counter.split(":");
   if (kind === "tag") return tagIcon(arg);
-  if (kind === "production") return prodBox(resIcon(arg));
+  if (kind === "production") return prodBox(arg.split("+").length > 4 ? ICON.resource : arg.split("+").map(r => resIcon(r)).join(""));
+  if (kind === "tags") return arg.split("+").map(t => tagIcon(t)).join("");
   if (kind === "resource") return arg.split("+").map(r => resIcon(r)).join("");
   const other = {distinct_tags: TAG.wild.replace("<svg ", '<svg class="ic" '), bio_tags: tagIcon("plant") + tagIcon("animal"),
     with_requirements: ICON.temperature, bottom_tiles: ICON.tile, south_tiles: ICON.tile, shore_tiles: ICON.ocean,
     all_productions: prodBox(ICON.resource), best_production: prodBox(ICON.resource), project_cards: ICON.card,
-    green_cards: ICON.card, expensive_cards: resIcon("megacredits", "20"), events: tagIcon("event"), card_resources: ICON.resource};
+    green_cards: ICON.card, expensive_cards: resIcon("megacredits", "20"), events: tagIcon("event"), card_resources: ICON.resource,
+    colonies: ICON.colony, towns: ICON.colony + ICON.city, special_tiles: ICON.tile, near_special: ICON.tile, tile_kinds: ICON.city + ICON.greenery, volcanic_tiles: "🌋",
+    edge_tiles: ICON.tile, inland_tiles: ICON.tile, largest_group: ICON.tile, bio_resources: tagIcon("animal") + tagIcon("microbe"), planet_tags: tagIcon("earth") + tagIcon("venus") + tagIcon("jovian"),
+    delegates: ICON.delegate, cheap_cards: ICON.card, played_cards: ICON.card};
   return other[kind] || {tr: ICON.tr, cities: ICON.city, greeneries: ICON.greenery, tiles: ICON.tile, hand: ICON.card, floaters: ICON.floater}[kind] || ICON.resource;
 }
 
@@ -632,18 +636,28 @@ const aiCount = () => Math.min(setup.ais, 5 - humans());
 const withBot = () => alone() && !aiCount() && setup.automa ? setup.automa : null;
 /* Contre MarsBot, les extensions n'apportent que leurs cartes. */
 const extNow = () => withBot() ? Object.fromEntries(Object.entries(setup.ext).filter(([, v]) => ["cards", "both"].includes(v)).map(([k]) => [k, "cards"])) : setup.ext;
+const BIG_MAP = "Amazonis Planitia";
+let mapNames = null;
+const MAP_TEXT = {"Hellas": "Pôle Sud : un océan pour 6 M€.", "Vastitas Borealis": "Pôle Nord : température +2 °C pour 4 M€. Avec Turmoil, deux cases donnent un délégué.",
+  "Terra Cimmeria": "Avec Colonies, une case permet d'installer une colonie pour 5 M€.",
+  "Amazonis Planitia": "Grand plateau : 11 océans, 18 % d'oxygène, +14 °C, Vénus à 33 %. La partie est plus longue ; en solo, une génération de plus."};
+/* Le plateau choisi ; MarsBot ne sait pas jouer sur Amazonis. */
+const mapNow = () => withBot() && setup.map === BIG_MAP ? "Tharsis" : setup.map;
+/* Un jalon qui demande une extension absente ne peut pas être obtenu. */
+const goalOk = g => !g.needs || ["rules", "both"].includes(extNow()[g.needs]);
 const goalCount = () => `Jalons ${setup.milestones.length}/5 · récompenses ${setup.awards.length}/5`;
 function setupHTML() {
   if (!goalData) setTimeout(loadCatalog);
   const option = (v, label, current) => `<option value="${v}" ${v === current ? "selected" : ""}>${label}</option>`;
   let preview = "";
   if (goalData && setup.goals === "map" && setup.map !== "random")
-    preview = ["milestones", "awards"].map(k => goalData[k].filter(g => g.map === setup.map).map(g => esc(g.name)).join(", ")).map((t, i) => `<small>${i ? "🥇" : "🏆"} ${t}</small>`).join("");
+    preview = ["milestones", "awards"].map(k => goalData[k].filter(g => g.map === mapNow()).map(g => goalOk(g) ? esc(g.name) : `<s>${esc(g.name)}</s> (sans ${EXT[g.needs]} : un autre au hasard)`).join(", ")).map((t, i) => `<small>${i ? "🥇" : "🏆"} ${t}</small>`).join("");
   const room = 5 - humans(), ais = aiCount();
   const aiRow = room ? `<label class="pickrow">🧠 Joueurs IA <select onchange="setSetup('ais', +this.value)">${[...Array(room + 1).keys()].map(n => option(n, n ? `${n} joueur${n > 1 ? "s" : ""}` : "Aucun", ais)).join("")}</select></label>
   ${ais ? `<label class="pickrow">Niveau des IA <select onchange="setSetup('aiLevel', this.value)">${AI_LEVELS.map(([v, l]) => option(v, l, setup.aiLevel)).join("")}</select></label><small>Une IA joue comme vous : une corporation, une main, toutes les extensions. Elle ne voit ni votre main ni la pioche.</small>` : ""}` : "";
   return `${aiRow}${alone() && !ais ? `<label class="pickrow">🤖 Adversaire <select onchange="setSetup('automa', this.value)">${BOT_LEVELS.map(([v, l]) => option(v, l, setup.automa)).join("")}</select></label><small>${BOT_TEXT[setup.automa]}</small>` : ""}
-  <label class="pickrow">Carte de Mars <select onchange="setSetup('map', this.value)">${["Tharsis", "Hellas", "Elysium"].map(m => option(m, m, setup.map)).join("")}${option("random", "Au hasard", setup.map)}</select></label>
+  <label class="pickrow">Carte de Mars <select onchange="setSetup('map', this.value)">${(mapNames || ["Tharsis", "Hellas", "Elysium"]).filter(m => m !== BIG_MAP || !withBot()).map(m => option(m, m, mapNow())).join("")}${option("random", "Au hasard", mapNow())}</select></label>
+  ${MAP_TEXT[mapNow()] ? `<small>${MAP_TEXT[mapNow()]}</small>` : ""}
   <label class="pickrow">Jalons et récompenses <select onchange="setSetup('goals', this.value)">${option("map", "Ceux de la carte", setup.goals)}${option("random", "Au hasard", setup.goals)}${option("custom", "Je choisis", setup.goals)}</select></label>
   <label class="pickrow">Score dans les fiches <select onchange="setSetup('scores', this.value)">${option("all", "De tous", scoreSetting())}${option("mine", "Le mien seul", scoreSetting())}${option("none", "Caché jusqu'à la fin", scoreSetting())}</select></label>
   <label><input type="checkbox" ${setup.test ? "checked" : ""} onchange="setSetup('test', this.checked)"> 🧪 Mode test : choisir sa corporation et ses préludes</label>
@@ -679,7 +693,7 @@ function setSetup(key, value) {
 }
 function setupBody() {
   const custom = {milestones: setup.milestones, awards: setup.awards};
-  return {map: setup.map, ext: extNow(), automa: withBot(), ai: {count: aiCount(), level: setup.aiLevel}, scores: scoreSetting(), test: setup.test, goals: setup.goals === "custom" ? custom : setup.goals};
+  return {map: mapNow(), ext: extNow(), automa: withBot(), ai: {count: aiCount(), level: setup.aiLevel}, scores: scoreSetting(), test: setup.test, goals: setup.goals === "custom" ? custom : setup.goals};
 }
 function redrawSetup() {
   const mode = $("#mode");
@@ -698,8 +712,8 @@ function drawGoals() {
   let box = $("#bans");
   if (!box) document.body.append(box = Object.assign(document.createElement("div"), {id: "bans"}));
   const scroll = box.querySelector(".banlist")?.scrollTop || 0;
-  box.innerHTML = `<div class="modal"><h2>Jalons et récompenses</h2><p>${goalCount()}</p><div class="banlist">${["milestones", "awards"].map(k => `<h3 class="sep">${k === "awards" ? "Récompenses (5)" : "Jalons (5)"}</h3>` + goalData[k].map(g => `<label><input type="checkbox" ${setup[k].includes(g.name) ? "checked" : ""} ${setup[k].length >= 5 && !setup[k].includes(g.name) ? "disabled" : ""} data-kind="${k}" data-name="${esc(g.name)}" onchange="toggleGoal(this)">
-    <span><b>${esc(g.name)}</b> · ${g.map}<small>${esc(g.desc)}</small></span></label>`).join("")).join("")}</div>
+  box.innerHTML = `<div class="modal"><h2>Jalons et récompenses</h2><p>${goalCount()}</p><div class="banlist">${["milestones", "awards"].map(k => `<h3 class="sep">${k === "awards" ? "Récompenses (5)" : "Jalons (5)"}</h3>` + goalData[k].map(g => `<label><input type="checkbox" ${setup[k].includes(g.name) ? "checked" : ""} ${!setup[k].includes(g.name) && (setup[k].length >= 5 || !goalOk(g)) ? "disabled" : ""} data-kind="${k}" data-name="${esc(g.name)}" onchange="toggleGoal(this)">
+    <span><b>${esc(g.name)}</b> · ${g.map}<small>${esc(g.desc)}${goalOk(g) ? "" : ` — demande ${EXT[g.needs]}`}</small></span></label>`).join("")).join("")}</div>
     <div class="banfoot"><button class="primary" onclick="closeBans()">Terminé</button></div></div>`;
   box.querySelector(".banlist").scrollTop = scroll;
 }
@@ -712,7 +726,7 @@ function toggleGoal(box) {
 }
 function gotCatalog(data) {
   const first = !goalData;
-  catalog = data.cards; goalData = data.goals; extData = data.extensions;
+  catalog = data.cards; goalData = data.goals; mapNames = data.maps; extData = data.extensions;
   if (picking === "bans") drawBans();
   if (picking === "goals") drawGoals();
   if (first) redrawSetup();
@@ -773,17 +787,21 @@ function tileInfo(id) {
   $("#zoom").innerHTML = `<div class="detail" style="--pc:${p ? COLORS[c.owner] : "var(--line)"}"><h3>${TILES[c.card]?.[1] || ""} ${esc(name)}</h3>
     <div>${owner}</div>${rule ? `<div>${rule}</div>` : ""}${card ? cardHTML(card) : ""}<small>Touchez pour fermer</small></div>`;
 }
-const BONUS = {steel: "steel", titanium: "titanium", plants: "plants", card: null, heat: "heat"};
+const BONUS = {steel: "steel", titanium: "titanium", plants: "plants", card: null, heat: "heat", energy: "energy"};
+const BONUS_ICON = {any: "resource", delegate: "delegate"};
+/* Bonus payants : le prix sous le dessin. */
+const SOLD = {ocean: 6, temperature: 4, colony: 5};
 function boardSVG(hot = []) {
   const d = S.decision, targets = d && d.kind === "space" && !hot.length ? d.options.map(o => o.space) : [];
   const R = 34, W = R * Math.sqrt(3);
-  let s = `<svg id="board" viewBox="0 0 640 560"><defs>
+  const mid = Math.max(...S.rows) - 1, half = (S.rows.length - 1) / 2, big = S.rows.length > 9;
+  let s = `<svg id="board" viewBox="${big ? "36 4 568 552" : "0 0 640 560"}"><defs>
   <radialGradient id="planet"><stop offset=".75" stop-color="#a4462b"/><stop offset="1" stop-color="#4a1c18"/></radialGradient>
   <radialGradient id="land" cx=".35" cy=".3"><stop stop-color="#e08a55"/><stop offset="1" stop-color="#ab5535"/></radialGradient>
   <radialGradient id="sea" cx=".35" cy=".3"><stop stop-color="#6fc3f0"/><stop offset="1" stop-color="#1c5fa8"/></radialGradient></defs>
-  <circle cx="320" cy="280" r="272" fill="url(#planet)" stroke="#ff9a6055" stroke-width="10"/>`;
+  <circle cx="320" cy="280" r="272" fill="url(#planet)" stroke="#ff9a6055" stroke-width="10"/><g ${big ? 'transform="translate(320 280) scale(.835) translate(-320 -280)"' : ""}>`;
   for (const c of S.cells) {
-    const x = 320 + (c.x - 8) * W / 2, y = 280 + (c.row - 4) * R * 1.5;
+    const x = 320 + (c.x - mid) * W / 2, y = 280 + (c.row - half) * R * 1.5;
     const pts = [...Array(6)].map((_, k) => { const a = Math.PI / 3 * k - Math.PI / 2; return `${x + (R - 1) * Math.cos(a)},${y + (R - 1) * Math.sin(a)}`; }).join(" ");
     const fill = c.tile === "ocean" ? "url(#sea)" : c.tile === "greenery" ? "#3f8f45" : c.tile ? "#8f939c" : "url(#land)";
     const target = targets.indexOf(c.id);
@@ -794,7 +812,10 @@ function boardSVG(hot = []) {
       if (c.kind === "volcanic") s += `<path d="M${x-14} ${y+22}l10-13h8l10 13z" fill="#4a1c18"/><path d="M${x-3} ${y+9}l3-7 3 7z" fill="#ffb02e"/>`;
       c.bonus.forEach((b, i) => {
         const bx = x - c.bonus.length * 10 + i * 20, by = y - 14;
-        if (b === "ocean") s += `<path d="M${x} ${y-20}l15 9v17l-15 9-15-9v-17z" fill="#2f86d6"/><text x="${x}" y="${y+2}" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">−6 M€</text>`;
+        const own = (name, left, top, size) => ICON[name].replace("<svg ", `<svg x="${left}" y="${top}" width="${size}" height="${size}" `);
+        if (b === "temperature" || b === "colony") s += own(b, x - 13, y - 23, 26) + `<text x="${x}" y="${y+15}" text-anchor="middle" font-size="12" font-weight="800" fill="#fff" stroke="#4a1c18" stroke-width="3" paint-order="stroke">−${SOLD[b]} M€</text>`;
+        else if (BONUS_ICON[b]) s += own(BONUS_ICON[b], bx, by, 20);
+        else if (b === "ocean") s += `<path d="M${x} ${y-20}l15 9v17l-15 9-15-9v-17z" fill="#2f86d6"/><text x="${x}" y="${y+2}" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">−6 M€</text>`;
         else s += BONUS[b] ? RES[BONUS[b]][1].replace("<svg ", `<svg x="${bx}" y="${by}" width="20" height="20" `) : `<rect x="${bx+3}" y="${by+1}" width="13" height="18" rx="2" fill="#f3e9da" stroke="#553"/>`;
       });
       if (c.reserved) s += `<text x="${x}" y="${y+14}" text-anchor="middle" font-size="10" fill="#fff">Noctis</text>`;
@@ -808,7 +829,7 @@ function boardSVG(hot = []) {
     if (owner != null) s += `<circle cx="${x}" cy="${y+22}" r="7" fill="${owner < 0 ? "#ddd" : COLORS[owner]}" stroke="#1a0c0c" stroke-width="2"/>`;
     s += "</g>";
   }
-  return s + "</svg>";
+  return s + "</g></svg>";
 }
 
 /* ---------- panneaux ---------- */
@@ -816,19 +837,20 @@ function gauge(label, value, pct, color, cls = "", bonus = []) {
   const marks = bonus.map(b => `<i class="${b.done ? "done" : ""}" style="left:${b.at}%">${b.icon}</i>`).join("");
   return `<div class="gauge ${cls}" onclick="trackInfo('${label}')" title="Voir les bonus">${label}<b>${value}</b><div class="bar"><i style="width:${pct}%;background:${color}"></i></div>${marks ? `<div class="marks">${marks}</div>` : ""}</div>`;
 }
-/* Bonus imprimés sur les pistes : [valeur atteinte, icône, explication]. */
-const TRACKS = {
-  "Température": {now: () => S.temperature, low: -30, high: 8, unit: "°C", bonus: [
-    [-24, () => prodBox(resIcon("heat")), "production de chaleur +1"], [-20, () => prodBox(resIcon("heat")), "production de chaleur +1"],
-    [0, () => ICON.ocean, "posez un océan"]]},
-  "Oxygène": {now: () => S.oxygen, low: 0, high: 14, unit: "%", bonus: [[8, () => ICON.temperature, "température +2 °C"]]},
-  "Vénus": {now: () => S.venus, low: 0, high: 30, unit: "%", bonus: [[8, () => ICON.card, "piochez 1 carte"], [16, () => ICON.tr, "NT +1"]]},
-};
-const trackMarks = name => { const t = TRACKS[name]; return t.bonus.map(([v, icon]) => ({at: (v - t.low) / (t.high - t.low) * 100, icon: icon(), done: t.now() >= v})); };
+/* Bonus imprimés sur les pistes ; le plateau dit où ils sont. */
+const TRACK_BONUS = {heat: [() => prodBox(resIcon("heat")), "production de chaleur +1"], plants: [() => prodBox(resIcon("plants")), "production de plantes +1"],
+  ocean: [() => ICON.ocean, "posez un océan"], temperature: [() => ICON.temperature, "température +2 °C"], card: [() => ICON.card, "piochez 1 carte"],
+  tr: [() => ICON.tr, "NT +1"], colony: [() => ICON.colony, "installez une colonie (avec l'extension Colonies)"]};
+function trackOf(name) {
+  const [key, unit] = {"Température": ["temperature", "°C"], "Oxygène": ["oxygen", "%"], "Vénus": ["venus", "%"]}[name], [low, high] = S.limits[key];
+  return {now: () => S[key], low, high, unit, bonus: S.tracks[key].map(([v, b]) => [v, ...TRACK_BONUS[b]])};
+}
+const trackPct = (name, t = trackOf(name)) => (t.now() - t.low) / (t.high - t.low) * 100;
+const trackMarks = name => { const t = trackOf(name); return t.bonus.map(([v, icon]) => ({at: (v - t.low) / (t.high - t.low) * 100, icon: icon(), done: t.now() >= v})); };
 function trackInfo(name) {
-  const t = TRACKS[name];
+  const t = trackOf(name);
   const rows = t.bonus.map(([v, icon, text]) => `<li class="${t.now() >= v ? "done" : ""}"><b>${v} ${t.unit}</b>${icon()}<span>${text}${t.now() >= v ? " (déjà pris)" : ""}</span></li>`).join("");
-  $("#zoom").innerHTML = `<div class="detail"><h3>${name} : ${t.now()} ${t.unit}</h3><p>Chaque cran rapporte 1 NT. Le joueur qui atteint ces cases gagne en plus :</p><ul class="bonuslist">${rows}</ul><small>Touchez pour fermer</small></div>`;
+  $("#zoom").innerHTML = `<div class="detail"><h3>${name} : ${t.now()} ${t.unit}</h3><p>Maximum sur ce plateau : ${t.high} ${t.unit}. Chaque cran rapporte 1 NT. Le joueur qui atteint ces cases gagne en plus :</p><ul class="bonuslist">${rows}</ul><small>Touchez pour fermer</small></div>`;
 }
 /* Plateau de MarsBot : ses pistes, et ce que déclenche la prochaine case de chacune. */
 function trackIcon(what) {
@@ -985,10 +1007,10 @@ function render() {
   const oldLog = $("#log");
   $("#app").innerHTML = `<header><span class="gen">Génération ${S.generation}${S.lastGeneration ? " / " + S.lastGeneration : ""} <span class="mytr" title="Votre niveau de terraformation">· NT ${me.tr}</span></span>
   ${turnHTML()}
-  ${gauge("Température", S.temperature + " °C", (S.temperature + 30) / 38 * 100, "linear-gradient(90deg,#4aa3ff,#ff6a3d)", "", trackMarks("Température"))}
-  ${gauge("Oxygène", S.oxygen + " %", S.oxygen / 14 * 100, "#8fe08f", "", trackMarks("Oxygène"))}
-  ${S.venus == null ? "" : gauge("Vénus", S.venus + " %", S.venus / 30 * 100, "linear-gradient(90deg,#5ab7d6,#f1d27a)", "venus", trackMarks("Vénus"))}
-  <span class="seas" title="Océans posés">${ICON.ocean}<b>${S.oceans}/9</b></span>
+  ${gauge("Température", S.temperature + " °C", trackPct("Température"), "linear-gradient(90deg,#4aa3ff,#ff6a3d)", "", trackMarks("Température"))}
+  ${gauge("Oxygène", S.oxygen + " %", trackPct("Oxygène"), "#8fe08f", "", trackMarks("Oxygène"))}
+  ${S.venus == null ? "" : gauge("Vénus", S.venus + " %", trackPct("Vénus"), "linear-gradient(90deg,#5ab7d6,#f1d27a)", "venus", trackMarks("Vénus"))}
+  <span class="seas" title="Océans posés">${ICON.ocean}<b>${S.oceans}/${S.limits.oceans[1]}</b></span>
   <span style="margin-left:auto"></span><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="loadWindow()">📂 Charger</button><button onclick="newGameScreen(true)">Nouvelle partie</button></header>
   ${d && d.kind === "space" ? `<div class="banner">${esc(me.name)} — ${esc(d.title)} : cliquez une case entourée.</div>` : ""}
   ${peek && d ? `<div class="banner">Choix en attente <button onclick="peek=false;renderOverlay()">Revenir au choix</button></div>` : ""}
@@ -1087,6 +1109,17 @@ function startStrip(cards, wanted = cards.length) {
   }
   return `<div class="startstrip">${slots.join("")}</div>`;
 }
+/* Une option qui désigne une carte : ses badges, ses pictogrammes et son texte, pour choisir en connaissance de cause. */
+function cardFacts(c) {
+  const held = c.resources == null ? "" : `<span class="held">${c.resourceType === "Microbe" ? tagIcon("microbe") : ICON[String(c.resourceType).toLowerCase()] || ICON.resource}<b>${c.resources}</b></span>`;
+  return `<span class="fx">${iconsHTML(c)}</span><span class="facts">${held}${vpBadge(c)}${c.points && c.victoryPoints != null && typeof c.victoryPoints !== "number" ? `<small>${c.points} PV actuellement</small>` : ""}</span>${c.text ? `<small class="what">${esc(c.text)}</small>` : ""}`;
+}
+function aboutHTML(x, i) {
+  const c = x.about;
+  return `<button class="about ${c.type}" onclick="answer([${i}])"><span class="top"><b>${esc(x.label)}</b><span class="tg">${tagRow(c)}</span></span>${cardFacts(c)}</button>`;
+}
+/* La carte dont l'effet demande ce choix. */
+const sourceHTML = c => `<div class="about source ${c.type}"><span class="top"><b>${esc(c.name)}</b><span class="tg">${tagRow(c)}</span></span>${cardFacts(c)}</div>`;
 /* Mode test : toutes les cartes sont proposées, un filtre aide à les trouver. */
 let pickFilter = ["", ""];
 const filterBox = (n, list) => list.length > 10 ? `<input class="pickfilter" id="pickfilter${n}" placeholder="Rechercher un nom ou un effet" value="${esc(pickFilter[n])}" oninput="pickFilter[${n}]=this.value;filterPicks()">` : "";
@@ -1141,7 +1174,7 @@ function renderOverlay() {
     body = `${d.chosen?.length ? startStrip(d.chosen) : ""}<p>${need} — ${picks.length} sélectionnée(s)</p>${legend}${big ? filterBox(0, d.options) : ""}<div class="cards ${big ? "big" : ""}">${d.options.map((x, i) => cardHTML(x.card, "pick " + (picks.includes(i) ? "picked" : ""), `onclick="toggle(${i})"`)).join("")}</div>
     ${d.refs?.length ? `<h3 class="sep">Vos cartes et options, pour vous aider à choisir</h3><div class="cards refs">${d.refs.map(c => cardHTML(c)).join("")}</div>` : ""}
     <button class="primary" ${picks.length < d.min || picks.length > d.max ? "disabled" : ""} onclick="answer(picks)">${confirmLabel(d, picks.length)}</button>`;
-  } else body = `<div class="opts">${d.options.map((x, i) => `<button onclick="answer([${i}])">${esc(x.label)}</button>`).join("")}</div>`;
+  } else body = `${d.source ? sourceHTML(d.source) : ""}<div class="opts">${d.options.map((x, i) => x.about ? aboutHTML(x, i) : `<button onclick="answer([${i}])">${esc(x.label)}</button>`).join("")}</div>`;
   const scroll = o.firstElementChild?.scrollTop || 0;
   // cartes proposées (achat, draft, choix) : distribuées une à une la première fois qu'on les voit
   const offer = d.kind === "cards" ? [S.viewer, d.title, S.generation, ...d.options.map(x => x.card.name)].join("|") : "";

@@ -9,6 +9,8 @@ from host import Host
 
 FULL = {"venus": "both", "colonies": "both", "turmoil": "rules", "promo": "cards", "prelude2": "cards"}
 
+MAPS = ("Tharsis", "Vastitas Borealis", "Amazonis Planitia", "Utopia Planitia", "Terra Cimmeria", "Hellas", "Elysium")
+
 
 class Client:
     """Un écran humain qui joue au hasard."""
@@ -49,7 +51,7 @@ class Client:
 
 
 def play(seed):
-    c = Client(seed, ext=(FULL, {}, {"venus": "both"}, FULL)[seed % 4], map=("Tharsis", "Hellas", "Elysium")[seed % 3],
+    c = Client(seed, ext=(FULL, {}, {"venus": "both"}, FULL)[seed % 4], map=MAPS[seed % 7],
                ai={"count": 1 + seed % 4, "level": ("easy", "normal", "hard")[seed % 3]}, draft=seed % 3 == 1,
                prelude=seed % 6 != 5, test=seed % 2 == 1)
     for n in range(4000):

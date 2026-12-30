@@ -212,9 +212,13 @@ def state(g, seat=None):
             elif "space" in o:
                 options.append({"space": o["space"]})
             else:
-                options.append({"label": o["label"]})
+                about, *owner = o.get("about") or (None,)  # la carte dont il s'agit, chez son propriétaire
+                options.append({"label": o["label"], "about": about and card_view(g, about, *owner)})
         following = g.followup(d)
+        # Un choix qui vient d'une carte : son titre commence par le nom de la carte.
+        source = next((c for c in d.player.played if d.kind == "choice" and d.title.split(" : ")[0] == c["name"]), None)
         decision = {"player": d.player.index, "title": d.title, "kind": d.kind,
+                    "source": source and card_view(g, source, d.player),
                     "min": d.min, "max": d.max, "options": options,
                     "then": None if following is None else {
                         "min": following.min, "max": following.max,
@@ -250,7 +254,8 @@ def state(g, seat=None):
     return {
         "solo": g.solo, "generation": g.generation, "lastGeneration": g.last_generation,
         "temperature": g.temperature, "oxygen": g.oxygen, "oceans": g.oceans,
-        "venus": g.venus if g.with_venus else None,
+        "venus": g.venus if g.with_venus else None, "rows": g.board["rows"],
+        "limits": {k: v[:2] for k, v in g.limits.items()}, "tracks": {k: sorted(v.items()) for k, v in g.tracks.items()},
         "colonyTiles": [dict(t, trade=COLONIES[t["name"]]["trade"], owner=COLONIES[t["name"]]["owner"],
                              buildText=COLONIES[t["name"]]["buildText"], resource=COLONIES[t["name"]].get("resource"))
                         for t in g.colony_tiles],
@@ -274,7 +279,7 @@ def state(g, seat=None):
 
 def catalog():
     """Ce qu'on peut choisir avant la partie : cartes à bannir, jalons et récompenses."""
-    goals = load("objectifs")
+    goals, maps = load("objectifs"), [m["name"] for m in load("maps")]
     sizes = {}
     for c in load("extensions"):
         needs = c.get("needs", [])
@@ -290,7 +295,7 @@ def catalog():
     for c in load("prelude2"):
         key = "corporations" if c["type"] == "corporation" else "+".join(["preludes", *c.get("needs", [])])
         starters[key] = starters.get(key, 0) + 1
-    return {"goals": goals, "extensions": sizes, "cards": [{"name": c["name"], "kind": kind, "type": c["type"], "tags": c.get("tags", []), "cost": c.get("cost"),
+    return {"goals": goals, "maps": maps, "extensions": sizes, "cards": [{"name": c["name"], "kind": kind, "type": c["type"], "tags": c.get("tags", []), "cost": c.get("cost"),
              "text": texts.card_text(c), "set": c.get("set")}
             for kind, file in (("corporations", "corporations"), ("preludes", "preludes"), ("cartes", "cartes"),
                                ("cartes", "extensions"), ("corporations", "prelude2"), ("preludes", "prelude2"))

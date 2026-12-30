@@ -4,6 +4,7 @@ import random
 import sys
 
 import texts
+import view
 from engine import Game, load, special_actions
 
 
@@ -19,6 +20,7 @@ EXTENSIONS = ({}, {"venus": "both", "colonies": "both", "turmoil": "rules", "pro
               {"venus": "cards", "colonies": "cards"}, {"turmoil": "rules"},
               {"colonies": "rules", "promo": "cards", "venus": "rules"})
 ALL = EXTENSIONS[1]
+MAPS = [m["name"] for m in load("maps")]  # Amazonis en dernier : MarsBot n'y joue pas
 
 
 def random_game(seed, players, prelude=True, draft=False, map="Tharsis", goals="map", ext=None, automa=None, test=()):
@@ -489,6 +491,138 @@ def test_mode():
                     ext=EXTENSIONS[seed % len(EXTENSIONS)], test=range(len(players)))
 
 
+def new_maps():
+    """Utopia, Vastitas, Cimmeria et Amazonis : cases, bonus propres, pistes et objectifs."""
+    maps = {m["name"]: m for m in load("maps")}
+    assert len(maps) == 7
+    for m in maps.values():
+        assert m["rows"] == ([6, 7, 8, 9, 10, 11, 10, 9, 8, 7, 6] if m["name"] == "Amazonis Planitia" else [5, 6, 7, 8, 9, 8, 7, 6, 5])
+        assert len(m["spaces"]) == sum(m["rows"])
+        assert sum(s["kind"] == "ocean" for s in m["spaces"]) == (15 if m["name"] == "Amazonis Planitia" else 12)
+    goals = load("objectifs")
+    assert all(sum(g["map"] == m for g in goals[k]) == 5 for m in maps for k in goals)
+
+    def fresh(name, ext=None, players=("A", "B"), **kw):
+        g = Game(list(players), seed=4, map=name, ext=ext, **kw)
+        rng = random.Random(2)
+        while g.pending():
+            choose_randomly(g, rng)
+        for p in g.players:
+            if not p.bot:
+                p.played, p.res, p.tr = [], dict.fromkeys(p.res, 0), 20
+                p.first_actions = []
+                for r in p.prod:
+                    p.prod[r] = 0
+        g.active = 0
+        return g, g.players[0]
+
+    def spot(g, bonus):
+        return next(c for c in g.cells.values() if bonus in c["bonus"] and c["tile"] is None)
+
+    def put(g, p, cell, tile="special"):
+        g._collect(lambda: g.put_tile(p, cell, tile))
+        g.run()
+    # Vastitas : 4 M€ pour 2 °C, interdit sans l'argent ; les délégués n'existent qu'avec Turmoil
+    g, p = fresh("Vastitas Borealis")
+    assert not any("delegate" in c["bonus"] for c in g.cells.values())
+    pole, before = spot(g, "temperature"), g.temperature
+    p.res["megacredits"] = 3
+    assert pole not in g.spaces_for(p, "land")
+    p.res["megacredits"] = 10
+    assert pole in g.spaces_for(p, "land")
+    put(g, p, pole)
+    near = 2 * sum(n["tile"] == "ocean" for n in g.neighbours(pole))
+    assert g.temperature == before + 2 and p.tr == 21 and p.res["megacredits"] == 6 + near
+    g, p = fresh("Vastitas Borealis", {"turmoil": "rules"})
+    reserve = g.turmoil.reserve[0]
+    put(g, p, spot(g, "delegate"))
+    assert "délégué" in g.pending().title
+    g.answer([0])
+    assert g.turmoil.reserve[0] == reserve - 1
+    # Cimmeria : une colonie pour 5 M€, seulement avec Colonies
+    g, p = fresh("Terra Cimmeria")
+    assert not any("colony" in c["bonus"] for c in g.cells.values())
+    g, p = fresh("Terra Cimmeria", {"colonies": "both"})
+    p.res["megacredits"] = 5
+    n, hole = g.colony_count(0), spot(g, "colony")
+    put(g, p, hole)
+    while g.colony_count(0) == n:
+        g.answer([0])
+    assert g.colony_count(0) == n + 1
+    # Amazonis : pistes plus longues, ressource au choix, Vénus de 1 en 1 après 30 %
+    g, p = fresh("Amazonis Planitia", {"venus": "both", "colonies": "both"})
+    assert len(g.cells) == 91 and g.limits["oceans"][1] == 11
+    put(g, p, spot(g, "any"))
+    assert "quelle ressource" in g.pending().title
+    g.answer([2])
+    assert p.res["titanium"] == 1
+    g.temperature, g.oxygen, g.venus, p.tr = -14, 6, 14, 20
+    hand = len(p.hand)
+    g.raise_global(p, "temperature", 1)
+    assert p.prod["plants"] == 1
+    g.raise_global(p, "oxygen", 1)
+    assert len(p.hand) == hand + 1
+    g._collect(lambda: g.raise_global(p, "venus", 1))
+    g.run()
+    assert "colonie" in g.pending().title
+    g.answer([0])
+    while g.pending():
+        g.answer([0] * g.pending().min)
+    g.venus, g.temperature = 28, -10
+    assert g.steps_left("venus") == 4
+    g.raise_global(p, "venus", 9)
+    assert g.venus == 33
+    g.oxygen = 10
+    g.raise_global(p, "oxygen", 1)
+    assert g.temperature == -8
+    g.temperature, g.oxygen, g.oceans = 8, 14, 9
+    assert not g.terraformed()
+    g.temperature, g.oxygen, g.oceans = 14, 18, 11
+    assert g.terraformed()
+    assert Game(["A"], seed=1, map="Amazonis Planitia").last_generation == 13
+    # Un jalon sans son extension laisse sa place à un autre
+    for name, goal, ext in (("Utopia Planitia", "Pionnier", "colonies"), ("Terra Cimmeria", "Planétologue", "venus"),
+                            ("Amazonis Planitia", "Lobbyiste", "turmoil")):
+        assert goal not in [m["name"] for m in Game(["A", "B"], seed=5, map=name).milestones]
+        assert goal in [m["name"] for m in Game(["A", "B"], seed=5, map=name, ext={ext: "rules"}).milestones]
+        assert len({m["counter"] for m in Game(["A", "B"], seed=5, map=name).milestones}) == 5
+    # Compteurs
+    g, p = fresh("Vastitas Borealis")
+    for c in g.cells.values():
+        c.update(tile=None, owner=None)
+    for key, tile in (("0,0", "city"), ("0,1", "greenery"), ("0,2", "special"), ("4,4", "greenery")):
+        g.cells[key].update(tile=tile, owner=0)
+    g.cells["4,5"]["tile"] = "ocean"
+    values = {k: g.measure(p, k) for k in ("largest_group", "edge_tiles", "inland_tiles", "shore_tiles", "near_special", "special_tiles",
+                                           "tile_kinds", "volcanic_tiles", "tiles", "cities")}
+    assert values == {"largest_group": 3, "edge_tiles": 3, "inland_tiles": 3, "shore_tiles": 1, "near_special": 1, "special_tiles": 1,
+                      "tile_kinds": 3, "volcanic_tiles": 2, "tiles": 4, "cities": 1}, values
+    cards = {c["name"]: c for c in load("cartes")}
+    p.played = [cards[n] for n in ("Birds", "Tardigrades", "Asteroid", "Ants")]
+    p.resources = {"Birds": 2, "Tardigrades": 3}
+    p.res.update(steel=1, heat=2)
+    assert [g.measure(p, k) for k in ("bio_resources", "resource_kinds", "all_kinds", "played_cards", "cheap_cards")] == [5, 2, 4, 4, 3]
+    g.milestones = [next(m for m in goals["milestones"] if m["name"] == "Marchand")]
+    p.res = dict.fromkeys(p.res, 3)
+    assert not g.can_claim(p, 0)
+    p.res["megacredits"] = 11
+    assert g.can_claim(p, 0)
+    # Les choix qui désignent une carte la montrent
+    g.stage = "actions"
+    g._collect(lambda: g.add_to_any(p, {"type": None, "count": 1}))
+    g.run()
+    shown = [o["about"] for o in view.state(g, 0)["decision"]["options"]]
+    assert [c["name"] for c in shown] == ["Birds", "Tardigrades", "Ants"] and shown[0]["resources"] == 2 and shown[0]["action"]
+    # MarsBot
+    for name in ("Utopia Planitia", "Vastitas Borealis", "Terra Cimmeria"):
+        Game(["A"], seed=1, map=name, automa="normal")
+    try:
+        Game(["A"], seed=1, map="Amazonis Planitia", automa="normal")
+        raise AssertionError("MarsBot sur Amazonis")
+    except ValueError:
+        pass
+
+
 def turmoil_rules():
     from turmoil import EVENTS
     rng = random.Random(4)
@@ -658,6 +792,7 @@ if __name__ == "__main__":
     hidden_scores()
     shown_on_cards()
     test_mode()
+    new_maps()
     table_rules()
     turmoil_rules()
     extension_rules()
@@ -670,14 +805,14 @@ if __name__ == "__main__":
     played = set()
     for seed in range(n):
         g = random_game(seed, list("ABCDE"[:1 + seed % 5]), prelude=seed % 5 != 0, draft=seed % 3 == 0,
-                        map=("Tharsis", "Hellas", "Elysium")[seed % 7 % 3],
+                        map=MAPS[seed % 7],
                         goals="random" if seed % 4 == 1 else "map", ext=EXTENSIONS[seed % 11 % 5])
         for p in g.players:
             g.score(p)
             played |= {c["name"] for c in p.played}
     wins = 0
     for seed in range(n):
-        g = random_game(seed, ["A"], prelude=seed % 5 != 0, map=("Tharsis", "Hellas", "Elysium")[seed % 3],
+        g = random_game(seed, ["A"], prelude=seed % 5 != 0, map=MAPS[seed % 6],
                         goals="random" if seed % 4 == 1 else "map", automa=("easy", "normal", "hard", "brutal")[seed % 4],
                         ext=({}, {"venus": "cards", "colonies": "cards", "promo": "cards", "prelude2": "cards"})[seed % 2])
         wins += not g.lost and g.score(g.humans[0])["total"] > g.score(g.automa)["total"]

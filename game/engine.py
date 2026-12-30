@@ -17,6 +17,16 @@ RES = ["megacredits", "steel", "titanium", "plants", "energy", "heat"]
 FR = {"megacredits": "M€", "steel": "acier", "titanium": "titane",
       "plants": "plantes", "energy": "énergie", "heat": "chaleur"}
 LIMITS = {"temperature": (-30, 8, 2), "oxygen": (0, 14, 1), "oceans": (0, 9, 1), "venus": (0, 30, 2)}
+# Bonus imprimés sur les pistes : {valeur atteinte: bonus}.
+TRACKS = {"temperature": {-24: "heat", -20: "heat", 0: "ocean"}, "oxygen": {8: "temperature"}, "oceans": {},
+          "venus": {8: "card", 16: "tr"}}
+# Amazonis Planitia, plus grand : pistes plus longues et autres bonus. Au-delà de 30 %, Vénus avance de 1 %.
+BIG_MAP = "Amazonis Planitia"
+BIG_LIMITS = {"temperature": (-30, 14, 2), "oxygen": (0, 18, 1), "oceans": (0, 11, 1), "venus": (0, 33, 2)}
+BIG_TRACKS = {"temperature": {-24: "heat", -20: "heat", -12: "plants", 0: "ocean"}, "oxygen": {7: "card", 11: "temperature"},
+              "oceans": {}, "venus": {8: "card", 16: "colony", 22: "tr"}}
+FIRST_MAPS = ("Tharsis", "Hellas", "Elysium")  # les seules avant la 1.15
+CELL_PRICE = {"ocean": 6, "temperature": 4, "colony": 5}  # bonus de case payants
 STANDARDS = {"sell": ("Vendre des brevets", 0), "power": ("Centrale électrique", 11),
              "asteroid": ("Astéroïde", 14), "aquifer": ("Aquifère", 18),
              "greenery": ("Forêt", 23), "city": ("Ville", 25),
@@ -59,7 +69,7 @@ def load(name):
         return json.load(f)
 
 
-def extension_cards(ext, rules=6, prelude=True, solo=False):
+def extension_cards(ext, rules=7, prelude=True, solo=False):
     """Cartes projet des extensions choisies. ext : {extension: "cards" | "rules" | "both"}.
     cards : cartes jouables sans la mécanique de l'extension ; rules : la mécanique et les cartes qui s'en servent."""
     active = {m for m in MECHANICS if ext.get(m) in ("rules", "both")}
@@ -172,10 +182,10 @@ class Player:
 
 class Game:
     def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=(),
-                 map="Tharsis", goals="map", ext=None, rules=6, automa=None, test=()):
+                 map="Tharsis", goals="map", ext=None, rules=7, automa=None, test=()):
         """automa : niveau de MarsBot pour une partie à un joueur contre lui, ou None.
         test : places qui choisissent leur corporation et leurs préludes parmi toutes les cartes (mode test).
-        rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8 ; 3 : avant la 1.9 ; 4 : avant la 1.11 ; 5 : avant la 1.12)."""
+        rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8 ; 3 : avant la 1.9 ; 4 : avant la 1.11 ; 5 : avant la 1.12 ; 6 : avant la 1.15)."""
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
         self.parallel = parallel  # un écran par joueur : les choix indépendants se font en même temps
@@ -190,20 +200,25 @@ class Game:
         maps = {m["name"]: m for m in load("maps")}
         chance = random.Random(f"mise-en-place {seed}")  # à part : ne change pas la pioche
         if map == "random":
-            map = chance.choice(sorted(maps))
+            map = chance.choice(sorted(m for m in maps if m in FIRST_MAPS or rules > 6 and not (automa and m == BIG_MAP)))
         if map not in maps:
             raise ValueError("Carte de Mars inconnue")
+        if automa and map == BIG_MAP:
+            raise ValueError("MarsBot ne sait pas jouer sur Amazonis Planitia")
         self.board = maps[map]
+        self.limits, self.tracks = (BIG_LIMITS, BIG_TRACKS) if map == BIG_MAP else (LIMITS, TRACKS)
+        mechanics = {m for m in MECHANICS if (ext or {}).get(m) in ("rules", "both")}
+        useless = {b for b, m in (("colony", "colonies"), ("delegate", "turmoil")) if m not in mechanics}
         width = max(self.board["rows"])
         self.cells = {}
         for s in self.board["spaces"]:
             key = f"{s['row']},{s['col']}"
-            self.cells[key] = dict(s, id=key, x=2 * s["col"] + width - self.board["rows"][s["row"]],
+            self.cells[key] = dict(s, bonus=[b for b in s["bonus"] if b not in useless], id=key, x=2 * s["col"] + width - self.board["rows"][s["row"]],
                                    tile=None, owner=None, claimed=None)
         self.beside = None  # cases voisines de chaque case, calculées une fois
         self.colonies = []  # villes hors de Mars : {name, owner}
         objectives = load("objectifs")
-        self.milestones, self.awards = (self.pick_goals(objectives, kind, goals, chance)
+        self.milestones, self.awards = (self.pick_goals(objectives, kind, goals, chance, rules, mechanics)
                                         for kind in ("milestones", "awards"))
         self.claimed, self.funded = {}, {}
         self.temperature, self.oxygen, self.oceans, self.venus = -30, 0, 0, 0
@@ -255,6 +270,8 @@ class Game:
         self.prelude_deck = self.rng.sample(preludes, len(preludes)) if prelude else []
         self.generation = 1
         self.last_generation = (12 if prelude else 14) if self.solo else None
+        if self.solo and map == BIG_MAP:
+            self.last_generation += 1
         if automa:  # au-delà, MarsBot gagne d'office
             self.last_generation = 17 if prelude else 19
         self.first = 0
@@ -270,17 +287,26 @@ class Game:
         self._seen = self.snapshot()
         self.setup()
 
-    def pick_goals(self, objectives, kind, goals, chance):
+    def pick_goals(self, objectives, kind, goals, chance, rules, mechanics):
         """goals : "map" (ceux de la carte), "random", ou {milestones: [...], awards: [...]}."""
-        every = objectives[kind]
+        every = [g for g in objectives[kind] if rules > 6 or g["map"] in FIRST_MAPS]
+        useful = [g for g in every if g.get("needs") in mechanics | {None}]  # Pionnier demande Colonies, etc.
         if goals == "random":
-            return chance.sample(every, 5)
+            return chance.sample(useful, 5)
         if isinstance(goals, dict):
             chosen = [g for g in every if g["name"] in goals.get(kind, [])]
             if len(chosen) != 5:
                 raise ValueError("Choisissez exactement 5 jalons et 5 récompenses")
+            for g in chosen:
+                if g not in useful:
+                    raise ValueError(f"Le jalon {g['name']} demande une extension absente de cette partie")
             return chosen
-        return [g for g in every if g["map"] == self.board["name"]]
+        own = [g for g in every if g["map"] == self.board["name"]]
+        # Un jalon hors d'atteinte sans son extension laisse sa place à un autre, tiré au hasard.
+        for i, g in enumerate(own):
+            if g not in useful:
+                own[i] = chance.choice([x for x in useful if all(x["counter"] != y["counter"] for y in own)])
+        return own
 
     # ------------------------------------------------------------------ file
     def push(self, item):
@@ -357,13 +383,13 @@ class Game:
             self.push(Decision(player, title, options, then, low, min(high, len(options)), kind, extra))
 
     def choose(self, player, title, options, auto=True):
-        """options : liste de (libellé, fonction)."""
+        """options : liste de (libellé, fonction), ou (libellé, fonction, carte, son propriétaire) pour la montrer."""
         if not options:
             return
         if auto and len(options) == 1:
             options[0][1]()
             return
-        self.ask(player, title, [{"label": lbl, "run": fn} for lbl, fn in options],
+        self.ask(player, title, [{"label": o[0], "run": o[1], "about": o[2:]} for o in options],
                  lambda chosen: chosen[0]["run"]())
 
     def snapshot(self):
@@ -630,9 +656,12 @@ class Game:
         index = p.index if p else None
 
         def free(c):
-            # Case « océan à 6 M€ » (Hellas) : il faut pouvoir payer.
-            if p and not p.bot and "ocean" in c["bonus"] and self.oceans < 9 and self.money(p) < 6:
-                return False
+            # Bonus payant (océan sur Hellas, température sur Vastitas, colonie sur Cimmeria) : il faut pouvoir payer.
+            if p and not p.bot:
+                for b in c["bonus"]:
+                    if b in CELL_PRICE and (self.money(p) < CELL_PRICE[b] and self.sells(p, b)
+                                            or b == "colony" and not self.sells(p, b)):
+                        return False
             return (c["tile"] is None and not c.get("reserved") and not c.get("nomads")
                     and c["claimed"] in (None, index))
         cells = [c for c in self.cells.values() if free(c)]
@@ -653,6 +682,12 @@ class Game:
             return near or land
         return land
 
+    def sells(self, p, bonus):
+        """Un bonus de case payant sert-il encore à quelque chose ?"""
+        if bonus == "colony":
+            return bool(self.open_colonies(p))
+        return self.steps_left("oceans" if bonus == "ocean" else bonus) > 0
+
     def place(self, p, tile, spaces, title, after=None, chooser=None):
         """Demande au joueur (ou à chooser) une case parmi spaces, puis pose la tuile de p."""
         def then(sel):
@@ -666,7 +701,7 @@ class Game:
         self.ask(chooser or p, title, [{"space": c["id"]} for c in spaces], then, kind="space")
 
     def place_ocean(self, p, where="ocean", after=None, first_player=False):
-        if self.oceans >= 9:
+        if not self.steps_left("oceans"):
             return
         if p.bot:
             p.tile("ocean")
@@ -715,12 +750,22 @@ class Game:
                 p.res["plants"] += b == "plants"
             elif b == "card":
                 p.hand += self.draw(1)
-            elif b == "ocean":
-                if self.oceans < 9:
-                    self.pay(p, 6)
-                    self.later(self.place_ocean, p)
-            else:
+            elif b in CELL_PRICE:
+                if self.sells(p, b) and self.money(p) >= CELL_PRICE[b]:
+                    self.pay(p, CELL_PRICE[b])
+                    if b == "ocean":
+                        self.later(self.place_ocean, p)
+                    elif b == "colony":
+                        self.later(self.build_colony, p)
+                    else:
+                        self.raise_global(p, b, 1)
+            elif b == "any":
+                self.choose(p, "Bonus de la case : quelle ressource gagner ?",
+                            [(FR[r][0].upper() + FR[r][1:], lambda r=r: p.res.update({r: p.res[r] + 1})) for r in RES])
+            elif b != "delegate":
                 p.res[b] += 1
+        if not covered and "delegate" in cell["bonus"] and self.stage != "final_greenery":
+            self.turmoil.send_many(p, cell["bonus"].count("delegate"))
         if seaside:
             p.res["megacredits"] += 2 * sum(n["tile"] == "ocean" for n in self.neighbours(cell))
 
@@ -782,13 +827,16 @@ class Game:
                  "Atmoscoop": 2}
         if card["name"] in named and b is card.get("behavior", b):
             n += named[card["name"]]
-        left = {k: (LIMITS[k][1] - getattr(self, k)) // LIMITS[k][2] for k in LIMITS}
-        if min(up["oxygen"], left["oxygen"]) and self.oxygen < 8 <= self.oxygen + up["oxygen"]:
+        left = {k: self.steps_left(k) for k in LIMITS}
+
+        def crossed(name, bonus):
+            now, size = getattr(self, name), LIMITS[name][2]
+            return any(b == bonus and now < v <= now + size * up[name] for v, b in self.tracks[name].items())
+        if min(up["oxygen"], left["oxygen"]) and crossed("oxygen", "temperature"):
             up["temperature"] += 1
-        if min(up["temperature"], left["temperature"]) and self.temperature < 0 <= self.temperature + 2 * up["temperature"]:
+        if min(up["temperature"], left["temperature"]) and crossed("temperature", "ocean"):
             up["oceans"] += 1
-        if self.venus < 16 <= self.venus + 2 * up["venus"]:
-            n += 1
+        n += crossed("venus", "tr")
         return n + sum(min(up[k], left[k]) for k in LIMITS)
 
     def raise_tr(self, p, n):
@@ -805,13 +853,20 @@ class Game:
             if p.has("Terraforming Deal"):
                 p.res["megacredits"] += 2 * n
 
+    def steps_left(self, name):
+        """Crans qui restent avant le maximum du plateau."""
+        value, (_, high, size) = getattr(self, name), self.limits[name]
+        if name == "venus" and high > 30:  # de 1 en 1 au-delà de 30 %
+            return max(0, 30 - value) // size + high - max(value, 30)
+        return max(0, (high - value) // size)
+
     def raise_global(self, p, name, steps):
-        low, high, size = LIMITS[name]
         for _ in range(steps):
             value = getattr(self, name)
-            if value >= high:
+            if not self.steps_left(name):
                 return
-            value += size
+            value += 1 if name == "venus" and value >= 30 else self.limits[name][2]
+            bonus = self.tracks[name].get(value)
             setattr(self, name, value)
             if self.stage == "final_greenery":
                 continue
@@ -819,32 +874,36 @@ class Game:
                 if name == "venus" and p.has("Venus Contract"):
                     p.res["megacredits"] += 3
                 self.raise_tr(p, 1)
-                if name == "venus" and value == 8:
+                if bonus == "card":
                     p.hand += self.draw(1)
-                if name == "venus" and value == 16:
+                if bonus == "tr":
                     self.raise_tr(p, 1)
+                if bonus == "plants":
+                    p.prod["plants"] += 1
+                if bonus == "colony" and self.with_colonies:
+                    self.later(self.build_colony, p)
                 if name == "temperature" and p.has("Homeostasis Bureau"):
                     p.res["megacredits"] += 3
             if name == "temperature":
-                if value in (-24, -20) and not self.government:
+                if bonus == "heat" and not self.government:
                     if p.bot:
                         p.gain(2)
                     else:
                         p.prod["heat"] += 1
-                if value == 0:
+                if bonus == "ocean":
                     if p.bot:
                         p.tile("ocean") or p.fail()
                     else:
                         self.later(self.place_ocean, p)
-            if name == "oxygen" and value == 8:
+            if bonus == "temperature":
                 if p.bot and self.temperature >= 8:
                     p.fail()
                 self.raise_global(p, "temperature", 1)
 
     def terraformed(self):
         # En solo, Vénus doit aussi être terraformée ; à plusieurs, elle ne retarde pas la fin.
-        return (self.temperature >= 8 and self.oxygen >= 14 and self.oceans >= 9
-                and (not (self.solo and self.with_venus) or self.venus >= 30))
+        return not any(self.steps_left(k) for k in ("temperature", "oxygen", "oceans")
+                       + (("venus",) if self.solo and self.with_venus else ()))
 
     # ------------------------------------------------------------- paiement
     def money(self, p):
@@ -994,7 +1053,7 @@ class Game:
             return
         cards = self.holders(p, rtype, spec.get("min", 0), any_type=rtype is None, tag=spec.get("tag"))
         self.choose(p, f"Ajouter {n} ressource(s) à quelle carte ?",
-                    [(c["name"], lambda c=c: self.add_resource(p, c["name"], n)) for c in cards])
+                    [(c["name"], lambda c=c: self.add_resource(p, c["name"], n), c, p) for c in cards])
 
     def removable(self, p, rtype):
         """Cartes dont on peut retirer une ressource : (propriétaire, carte)."""
@@ -1284,10 +1343,10 @@ class Game:
                 return False
         if "production" in a and not self.can_behavior(p, card, a):
             return False
-        if "ocean" in a and self.oceans >= 9:
+        if "ocean" in a and not self.steps_left("oceans"):
             return False
         g = a.get("global", {})
-        if g and not a.get("stock") and all(getattr(self, k) >= LIMITS[k][1] for k in g):
+        if g and not a.get("stock") and not any(self.steps_left(k) for k in g):
             return False
         r = a.get("removeResourcesFromAnyCard")
         if r and not self.solo and not self.removable(p, r["type"]):
@@ -1321,13 +1380,13 @@ class Game:
             n = own.get("count", 1)
             self.choose(p, f"Retirer {n} ressource(s) de quelle carte ?",
                         [(c["name"], lambda c=c: (self.add_resource(p, c["name"], -n),
-                                                  self.apply_behavior(p, card, effects)))
+                                                  self.apply_behavior(p, card, effects)), c, p)
                          for c in self.holders(p, own["type"], n)])
             return
         r = a.get("removeResourcesFromAnyCard")
         if r:
             options = [(f"{c['name']} ({q.name})", lambda q=q, c=c: (
-                self.attacked(p, q), self.add_resource(q, c["name"], -1), self.apply_behavior(p, card, effects)))
+                self.attacked(p, q), self.add_resource(q, c["name"], -1), self.apply_behavior(p, card, effects)), c, q)
                 for q, c in self.removable(p, r["type"])]
             if self.solo:
                 options.append(("Adversaire neutre", lambda: self.apply_behavior(p, card, effects)))
@@ -1432,8 +1491,11 @@ class Game:
         kind, _, arg = counter.partition(":")
         if kind == "tag":
             return p.tags(arg, wild=self.stage == "actions" and p.index == self.active)
+        if kind == "tags":
+            return sum(p.tags(t) for t in arg.split("+")) + (p.tags("wild") if self.stage == "actions" and p.index == self.active
+                                                             and not p.bot else 0)
         if kind == "production":
-            return p.prod[arg]
+            return sum(p.prod[r] for r in arg.split("+"))
         if kind == "resource":
             return sum(p.res[r] for r in arg.split("+"))
         if kind == "cities":
@@ -1455,9 +1517,9 @@ class Game:
         if kind == "with_requirements":
             return sum(bool(c.get("requirements")) for c in in_play if c["type"] in ("automated", "active"))
         if kind == "bottom_tiles":
-            return sum(c["row"] >= 7 for c in mine)
+            return sum(c["row"] >= len(self.board["rows"]) - 2 for c in mine)
         if kind == "south_tiles":
-            return sum(c["row"] >= 5 for c in mine)
+            return sum(c["row"] > len(self.board["rows"]) // 2 for c in mine)
         if kind == "shore_tiles":
             return sum(any(n["tile"] == "ocean" for n in self.neighbours(c)) for c in mine)
         if kind == "all_productions":
@@ -1478,10 +1540,69 @@ class Game:
             return sum(p.card_resources(c) for c in p.played if c.get("resourceType"))
         if kind == "hand":
             return len(p.hand)
+        if kind == "colonies":
+            return self.colony_count(p.index)
+        if kind == "towns":
+            return self.colony_count(p.index) + self.cities(p.index)
+        if kind == "special_tiles":
+            return sum(self.is_special(c) for c in mine)
+        if kind == "tile_kinds":
+            return (self.cities(p.index) > 0) + (self.greeneries(p.index) > 0) + any(self.is_special(c) for c in mine)
+        if kind == "near_special":  # le réseau neuronal de MarsBot ne compte que pour lui
+            return sum(any(self.is_special(n) and (p.bot or n.get("card") != "Neural Instance") for n in self.neighbours(c))
+                       for c in mine)
+        if kind == "volcanic_tiles":
+            return sum(self.by_volcano(c) for c in mine)
+        if kind == "edge_tiles":
+            return sum(self.on_edge(c) for c in mine)
+        if kind == "inland_tiles":
+            return sum(all(n["tile"] != "ocean" for n in self.neighbours(c)) for c in mine)
+        if kind == "largest_group":
+            left, best = {c["id"] for c in mine}, 0
+            while left:
+                group = [left.pop()]
+                for key in group:
+                    around = {n["id"] for n in self.neighbours(self.cells[key])} & left
+                    left -= around
+                    group += sorted(around)
+                best = max(best, len(group))
+            return best
+        if kind == "resource_kinds":
+            return len({c["resourceType"] for c in self.holders(p, None, 1, any_type=True)})
+        if kind == "all_kinds":
+            return sum(p.res[r] > 0 for r in RES) + self.measure_board(p, "resource_kinds")
+        if kind == "bio_resources":
+            return sum(p.card_resources(c) for t in ("Animal", "Microbe") for c in self.holders(p, t))
+        if kind == "planet_tags":
+            counts = [p.tags(t) for t in ("earth", "venus", "jovian")]
+            for _ in range(p.tags("wild") if wild else 0):
+                counts[counts.index(min(counts))] += 1
+            return min(counts)
+        if kind == "full_stock":
+            return sum(p.res[r] >= 3 for r in RES)
+        if kind == "delegates":
+            return 7 - self.turmoil.reserve[p.index] if self.turmoil else 0
+        if kind == "cheap_cards":
+            return sum(c["type"] in ("automated", "active") and c.get("cost", 0) <= 10 for c in p.played)
+        if kind == "played_cards":
+            return sum(c["type"] in ("automated", "active", "event") for c in p.played)
         raise ValueError(f"Compteur inconnu : {counter}")
+
+    @staticmethod
+    def is_special(cell):
+        return cell["tile"] in ("special", "capital")
+
+    def by_volcano(self, cell):
+        return cell["kind"] == "volcanic" or any(n["kind"] == "volcanic" for n in self.neighbours(cell))
+
+    def on_edge(self, cell):
+        rows = self.board["rows"]
+        return cell["row"] in (0, len(rows) - 1) or cell["col"] in (0, rows[cell["row"]] - 1)
 
     def can_claim(self, p, i):
         m = self.milestones[i]
+        if m["counter"] == "full_stock" and self.money(p) < self.milestone_cost(p) + (6 if p.has("Helion") else 3):
+            return False  # Marchand : il doit rester 3 de chaque après avoir payé
         return (not self.solo and i not in self.claimed and len(self.claimed) < 3
                 and self.money(p) >= self.milestone_cost(p) and self.measure(p, m["counter"]) >= m["min"])
 
@@ -1517,7 +1638,7 @@ class Game:
         if p.res["plants"] >= self.plant_cost(p) and self.spaces_for(p, "greenery") \
                 and (not self.reds() or self.can_afford_tr(p, self.tr_steps(p, {"name": ""}, {"greenery": {}}))):
             acts.append({"type": "plants"})
-        if p.res["heat"] >= 8 and self.temperature < 8 and (not self.reds() or self.can_afford_tr(
+        if p.res["heat"] >= 8 and self.steps_left("temperature") and (not self.reds() or self.can_afford_tr(
                 p, self.tr_steps(p, {"name": ""}, {"global": {"temperature": 1}}), 8 if p.has("Helion") else 0)):
             acts.append({"type": "heat"})
         acts += [{"type": "card", "name": c["name"]} for c in p.played
@@ -1704,7 +1825,7 @@ class Game:
                     auto=False)
 
     def can_progress(self, name):
-        return getattr(self, name) < LIMITS[name][1] and (name != "venus" or self.with_venus)
+        return self.steps_left(name) > 0 and (name != "venus" or self.with_venus)
 
     def end_government(self):
         self.government = False
