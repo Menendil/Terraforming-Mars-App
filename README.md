@@ -52,6 +52,11 @@ Seules les cartes projet sont reprises, sauf pour Prélude 2 qui ajoute aussi se
 15 utilisables seuls, 10 avec la mécanique de Vénus, de Colonies ou de Turmoil (Recession est retirée contre MarsBot). Absent : Self-replicating Robots.
 Turmoil ajoute les partis, les délégués et les événements mondiaux (règle de base : une politique et un bonus par parti).
 
+## Mode test
+
+Dans les réglages d'une nouvelle partie, « Mode test » laisse chaque humain choisir sa corporation et ses 2 préludes parmi
+toutes les cartes de la partie. Deux joueurs peuvent prendre la même. Les IA reçoivent leur tirage habituel.
+
 ## Joueurs IA
 
 Dans le salon, « Joueurs IA » ajoute de 1 à 4 adversaires qui jouent comme des joueurs, avec toutes les extensions, en

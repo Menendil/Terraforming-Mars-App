@@ -172,8 +172,9 @@ class Player:
 
 class Game:
     def __init__(self, players=("Joueur 1", "Joueur 2"), seed=None, prelude=True, draft=False, parallel=False, banned=(),
-                 map="Tharsis", goals="map", ext=None, rules=6, automa=None):
+                 map="Tharsis", goals="map", ext=None, rules=6, automa=None, test=()):
         """automa : niveau de MarsBot pour une partie à un joueur contre lui, ou None.
+        test : places qui choisissent leur corporation et leurs préludes parmi toutes les cartes (mode test).
         rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8 ; 3 : avant la 1.9 ; 4 : avant la 1.11 ; 5 : avant la 1.12)."""
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
@@ -183,6 +184,7 @@ class Game:
         self.solo = len(self.players) == 1 and not automa
         self.humans = list(self.players)
         self.automa = None
+        self.test = tuple(test)
         self.prelude = prelude
         self.draft = draft and len(self.players) > 1
         maps = {m["name"]: m for m in load("maps")}
@@ -406,15 +408,20 @@ class Game:
         if self.solo:
             self.players[0].tr = 14
             self.neutral_tiles()
-        offers = [([self.corp_deck.pop(), self.corp_deck.pop()],
+        offers = [None if p.index in self.test else
+                  ([self.corp_deck.pop(), self.corp_deck.pop()],
                    [self.prelude_deck.pop() for _ in range(4)] if self.prelude else [])
-                  for _ in self.humans]
+                  for p in self.humans]
+        if self.test:  # deux joueurs peuvent prendre la même carte : ils choisissent en même temps
+            self.note("Mode test : corporation et préludes au choix")
+            every = [sorted(pile, key=lambda c: c["name"]) for pile in (self.corp_deck, self.prelude_deck)]
+            offers = [o or (list(every[0]), list(every[1])) for o in offers]
         if not self.draft:
             self.initial_choices(offers, [self.draw(10) for _ in self.humans])
             if self.automa:
                 self.automa.deal()
         else:  # deux paquets de 5 cartes, draftés l'un après l'autre
-            refs = [corps + preludes for corps, preludes in offers]
+            refs = [[] if p.index in self.test else corps + preludes for p, (corps, preludes) in zip(self.humans, offers)]
 
             def second(first):
                 self.draft_cards([self.draw(5) for _ in self.players], refs,
@@ -493,6 +500,10 @@ class Game:
                  parallel=self.parallel)
 
     def start_corporations(self, chosen):
+        if self.test:  # les cartes choisies ne sont plus à piocher
+            taken = {c["name"] for x in chosen.values() for c in [x["corp"], *x.get("preludes", [])]}
+            for pile in (self.corp_deck, self.prelude_deck):
+                pile[:] = [c for c in pile if c["name"] not in taken]
         for p in self.humans:
             corp = chosen[p.index]["corp"]
             p.corp, p.preview = corp, []

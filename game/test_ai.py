@@ -51,7 +51,7 @@ class Client:
 def play(seed):
     c = Client(seed, ext=(FULL, {}, {"venus": "both"}, FULL)[seed % 4], map=("Tharsis", "Hellas", "Elysium")[seed % 3],
                ai={"count": 1 + seed % 4, "level": ("easy", "normal", "hard")[seed % 3]}, draft=seed % 3 == 1,
-               prelude=seed % 6 != 5)
+               prelude=seed % 6 != 5, test=seed % 2 == 1)
     for n in range(4000):
         if c.state["over"]:
             break

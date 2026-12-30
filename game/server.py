@@ -14,7 +14,7 @@ from pathlib import Path
 import bluetooth
 from link import Link
 from view import (add_ais, ai_table, ai_turn, answer, automa_level, catalog, check_colors, new_game, player_colors,
-                  replay, state)
+                  replay, score_setting, state)
 
 WEB = Path(__file__).parent / "web"
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
@@ -131,7 +131,8 @@ class Handler(BaseHTTPRequestHandler):
                             "rules": 6,
                             "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
                             "colors": [c for _, c, _ in seats], "ext": body.get("ext") or {},
-                            "automa": None if any(levels) else automa_level(body, names), "scores": bool(body.get("scores", True)),
+                            "automa": None if any(levels) else automa_level(body, names), "scores": score_setting(body.get("scores", True)),
+                         "test": [i for i, level in enumerate(x for *_, x in seats) if not level] if body.get("test") else [],
                             "banned": [str(n) for n in body.get("banned", [])],
                             "map": str(body.get("map", "Tharsis")), "goals": body.get("goals", "map")}
                     GAME, HISTORY, TABLE, SEAT = new_game(META), [], ai_table(META), None

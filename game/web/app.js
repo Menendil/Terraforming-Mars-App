@@ -369,9 +369,24 @@ function deal(c) {
   if (c.cost == null || c.price == null || c.price >= c.cost) return "";
   return `<div class="deal" title="Prix de départ ${c.cost} M€, remise de ${c.cost - c.price} M€, prix net ${c.price} M€"><s>${c.cost}</s><span>−${c.cost - c.price}</span><b>${c.price} M€</b></div>`;
 }
+/* Peut-on jouer la carte ? Du plus grave au moins grave : injouable, pas encore, condition du joueur, trop chère, jouable. */
+function playState(c) {
+  const a = c.avail;
+  if (!a) return null;
+  for (const [k, icon, label] of [["never", "⛔", "Injouable"], ["wait", "⏳", "Pas encore"], ["player", "👤", "Condition"]])
+    if (a.why.some(w => w[0] === k)) return {k, icon, label, why: a.why.map(w => w[1])};
+  if (a.need == null) return c.req ? {k: "ok", icon: "✓", label: "Prérequis remplis", why: []} : null;   // budget pas encore connu
+  const missing = a.need - Math.max(0, a.have - (c.spent || 0));
+  return missing > 0 ? {k: "money", icon: "💰", label: `Il manque ${missing} M€`, why: []} : {k: "ok", icon: "✓", label: "Jouable", why: []};
+}
+function playHTML(c) {
+  const s = playState(c);
+  return s ? `<div class="can-play ${s.k}"><b>${s.icon} ${s.label}</b>${s.why.map(w => `<span>${esc(w)}</span>`).join("")}</div>` : "";
+}
+const PLAY_LEGEND = `<div class="playlegend"><span class="ok">✓ Jouable</span><span class="money">💰 Trop chère</span><span class="player">👤 Condition à remplir</span><span class="wait">⏳ Mars pas prête</span><span class="never">⛔ Injouable</span></div>`;
 function cardHTML(c, cls = "", attrs = "") {
-  return `<div class="card ${c.type} ${cls}" ${attrs}><header>${c.cost != null ? `<span class="cost">${c.price ?? c.cost}</span>` : ""}<span class="tg">${tagRow(c)}</span></header>
-  <div class="title">${esc(c.name)}</div>${deal(c)}${art(c)}${c.req ? `<div class="req" title="Requiert : ${esc(c.req)}">${reqHTML(c)}</div>` : ""}
+  return `<div class="card ${c.type} ${cls} ${playState(c)?.k === "never" ? "dead" : ""}" ${attrs}><header>${c.cost != null ? `<span class="cost">${c.price ?? c.cost}</span>` : ""}<span class="tg">${tagRow(c)}</span></header>
+  <div class="title">${esc(c.name)}</div>${playHTML(c)}${deal(c)}${art(c)}${c.req ? `<div class="req" title="Requiert : ${esc(c.req)}">${reqHTML(c)}</div>` : ""}
   <div class="fx">${iconsHTML(c)}</div><div class="txt">${esc(c.text)}</div><div class="foot"><span class="kind">${KIND[c.type]}</span>${c.money != null ? `<span>Départ : ${c.money} M€</span>` : ""}${c.resources != null ? `<span>● ${c.resources} ${esc(c.resourceType)}</span>` : ""}${vpBadge(c)}</div></div>`;
 }
 
@@ -496,7 +511,7 @@ function replay(n) {
 let feedSeen = null, feedQueue = [], feedTimer = null;
 function forgetFeed() {
   handsSeen.clear(); chosenCards.clear();
-  feedSeen = null; feedQueue = []; aiAsked = null;
+  feedSeen = null; feedQueue = []; aiAsked = null; pickFilter = ["", ""];
   const box = $("#feed");
   if (box) box.innerHTML = "";
 }
@@ -602,7 +617,7 @@ function celebrate(prev) {
 }
 
 /* ---------- carte de Mars, jalons et récompenses ---------- */
-let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}, automa: "", scores: true, ais: 0, aiLevel: "normal"}, goalData = null, extData = null, picking = null;
+let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}, automa: "", scores: true, ais: 0, aiLevel: "normal", test: false}, goalData = null, extData = null, picking = null;
 try { Object.assign(setup, JSON.parse(memory.get("setup") || "{}")); } catch { /* réglage illisible : valeurs par défaut */ }
 const BOT_LEVELS = [["", "Personne : solo classique"], ["easy", "MarsBot, facile"], ["normal", "MarsBot, normal"], ["hard", "MarsBot, difficile"], ["brutal", "MarsBot, brutal"]];
 const BOT_TEXT = {"": "Terraformez Mars avant la dernière génération.", easy: "Il avance moins vite et vaut 5 de moins dans chaque récompense.",
@@ -611,6 +626,7 @@ const BOT_TEXT = {"": "Terraformez Mars avant la dernière génération.", easy:
 const alone = () => window.MOBILE ? lobby?.players.length === 1 : $("#mode")?.value === "1";
 /* Joueurs IA : ils prennent de vrais sièges, jusqu'à 5 joueurs en tout. */
 const AI_LEVELS = [["easy", "Facile"], ["normal", "Normal"], ["hard", "Difficile"]];
+const scoreSetting = () => ({true: "all", false: "mine"})[setup.scores] || setup.scores;   // vrai ou faux avant la 1.14
 const humans = () => window.MOBILE ? lobby?.players.length || 1 : +($("#mode")?.value || 2);
 const aiCount = () => Math.min(setup.ais, 5 - humans());
 const withBot = () => alone() && !aiCount() && setup.automa ? setup.automa : null;
@@ -629,7 +645,8 @@ function setupHTML() {
   return `${aiRow}${alone() && !ais ? `<label class="pickrow">🤖 Adversaire <select onchange="setSetup('automa', this.value)">${BOT_LEVELS.map(([v, l]) => option(v, l, setup.automa)).join("")}</select></label><small>${BOT_TEXT[setup.automa]}</small>` : ""}
   <label class="pickrow">Carte de Mars <select onchange="setSetup('map', this.value)">${["Tharsis", "Hellas", "Elysium"].map(m => option(m, m, setup.map)).join("")}${option("random", "Au hasard", setup.map)}</select></label>
   <label class="pickrow">Jalons et récompenses <select onchange="setSetup('goals', this.value)">${option("map", "Ceux de la carte", setup.goals)}${option("random", "Au hasard", setup.goals)}${option("custom", "Je choisis", setup.goals)}</select></label>
-  ${alone() && !withBot() && !ais ? "" : `<label><input type="checkbox" ${setup.scores ? "checked" : ""} onchange="setSetup('scores', this.checked)"> Afficher le score des autres joueurs pendant la partie</label>`}
+  <label class="pickrow">Score dans les fiches <select onchange="setSetup('scores', this.value)">${option("all", "De tous", scoreSetting())}${option("mine", "Le mien seul", scoreSetting())}${option("none", "Caché jusqu'à la fin", scoreSetting())}</select></label>
+  <label><input type="checkbox" ${setup.test ? "checked" : ""} onchange="setSetup('test', this.checked)"> 🧪 Mode test : choisir sa corporation et ses préludes</label>
   ${extensionsHTML(option)}
   ${setup.goals === "custom" ? `<button class="goalbutton" onclick="openGoals()">${goalCount()}</button>` : preview}`;
 }
@@ -662,7 +679,7 @@ function setSetup(key, value) {
 }
 function setupBody() {
   const custom = {milestones: setup.milestones, awards: setup.awards};
-  return {map: setup.map, ext: extNow(), automa: withBot(), ai: {count: aiCount(), level: setup.aiLevel}, scores: setup.scores, goals: setup.goals === "custom" ? custom : setup.goals};
+  return {map: setup.map, ext: extNow(), automa: withBot(), ai: {count: aiCount(), level: setup.aiLevel}, scores: scoreSetting(), test: setup.test, goals: setup.goals === "custom" ? custom : setup.goals};
 }
 function redrawSetup() {
   const mode = $("#mode");
@@ -952,7 +969,7 @@ function render() {
   const conv = actButton(findAction("plants"), "Forêt", `<b>${me.plantCost}</b>${resIcon("plants")}<b class="arrow">➜</b>${ICON.greenery}`) + actButton(findAction("heat"), "Température", `<b>8</b>${resIcon("heat")}<b class="arrow">➜</b>${ICON.temperature}`);
   const goals = (list, type, cost) => list.map((g, i) => {
     const a = findAction(type, "index", i);
-    return `<div class="goal"><span class="gi">${goalIcon(g.counter)}</span><div class="gn">${esc(g.name)}<small>${esc(g.desc)}</small></div>${g.owner != null ? `<span class="dot" style="background:${COLORS[g.owner]}"></span>` : `<button ${a < 0 ? "disabled" : `onclick="act(S.actions[${a}])"`}>${cost} M€</button>`}</div>`;
+    return `<div class="goal"><span class="gi">${goalIcon(g.counter)}</span><div class="gn">${esc(g.name)}<small>${esc(g.desc)}</small>${g.ranks ? ranksHTML(g.ranks) : ""}</div>${g.owner != null ? `<span class="dot" style="background:${COLORS[g.owner]}"></span>` : `<button ${a < 0 ? "disabled" : `onclick="act(S.actions[${a}])"`}>${cost} M€</button>`}</div>`;
   }).join("");
   const hand = S.hand.map((c, i) => {
     const a = findAction("play", "index", i);
@@ -1055,7 +1072,32 @@ function confirmLabel(d, n) {
   if (!n) return what === "l'achat" ? "Valider sans acheter de carte" : "Valider sans choisir de carte";
   return what ? `Valider ${what} de ${cards}${price ? ` (${price * n} M€)` : ""}` : `Valider ${cards}`;
 }
+/* Classement d'une récompense, aux couleurs des joueurs ; les ex æquo partagent la même place. */
+function ranksHTML(ranks) {
+  const places = [...new Set(ranks.map(r => r[0]))];
+  return `<div class="ranks">${places.map(n => `<span class="place"><em>${n === 1 ? "1er" : n + "e"}</em>${ranks.filter(r => r[0] === n).map(([, i, v]) => `<b style="--pc:${COLORS[i]}" title="${esc(S.players[i].name)}">${v}</b>`).join("")}</span>`).join("")}</div>`;
+}
+/* Corporation et préludes déjà choisis, toujours visibles en haut des choix de départ. */
+function startStrip(cards, wanted = cards.length) {
+  const slots = cards.map(c => `<button class="start ${c.type}" onclick="zoom(${zoomed.push(c) - 1})" title="Voir la carte"><span class="tg">${tagRow(c)}</span><b>${esc(c.name)}</b><span class="fx">${iconsHTML(c)}</span></button>`);
+  if (wanted > cards.length) {
+    const corp = cards[0]?.type === "corporation";
+    if (!corp) slots.unshift(`<span class="start empty">Corporation ?</span>`);
+    while (slots.length < wanted) slots.push(`<span class="start empty">Prélude ?</span>`);
+  }
+  return `<div class="startstrip">${slots.join("")}</div>`;
+}
+/* Mode test : toutes les cartes sont proposées, un filtre aide à les trouver. */
+let pickFilter = ["", ""];
+const filterBox = (n, list) => list.length > 10 ? `<input class="pickfilter" id="pickfilter${n}" placeholder="Rechercher un nom ou un effet" value="${esc(pickFilter[n])}" oninput="pickFilter[${n}]=this.value;filterPicks()">` : "";
+function filterPicks() {
+  document.querySelectorAll("#overlay .cards.big").forEach((box, n) => {
+    const wanted = pickFilter[n].trim().toLowerCase();
+    for (const c of box.children) c.hidden = !c.textContent.toLowerCase().includes(wanted) && !c.classList.contains("picked");
+  });
+}
 function renderOverlay() {
+  const typing = document.activeElement?.classList?.contains("pickfilter") ? [document.activeElement.id, document.activeElement.selectionStart] : null;
   const o = $("#overlay"), d = S.decision;
   if (veil) {
     const name = esc(S.players[S.viewer].name);
@@ -1085,25 +1127,30 @@ function renderOverlay() {
   if (d.then) {   // corporation et préludes sur le même écran
     title = `${S.players[d.player].name} : corporation et préludes`;
     const part = (n, label, list, chosen, need, fn) => `<h3 class="pickhead ${chosen.length === need ? "done" : ""}"><span>${n}</span>${label}<b>${chosen.length === need ? "✓" : `${chosen.length}/${need}`}</b></h3>
-      <div class="cards big">${list.map((x, i) => cardHTML(x.card, "pick " + (chosen.includes(i) ? "picked" : ""), `onclick="${fn}(${i})"`)).join("")}</div>`;
+      ${filterBox(n - 1, list)}<div class="cards big">${list.map((x, i) => cardHTML(x.card, "pick " + (chosen.includes(i) ? "picked" : ""), `onclick="${fn}(${i})"`)).join("")}</div>`;
     const ready = picks.length === d.min && picks2.length === d.then.min;
-    const chosen = [...picks.map(i => d.options[i]), ...picks2.map(i => d.then.options[i])].map(x => esc(x.card.name)).join(" · ");
-    body = part(1, "Choisissez 1 corporation", d.options, picks, d.min, "toggle") + part(2, `Choisissez ${d.then.min} préludes`, d.then.options, picks2, d.then.min, "toggle2")
+    const chosen = [...picks.map(i => d.options[i]), ...picks2.map(i => d.then.options[i])].map(x => x.card);
+    body = startStrip(chosen, d.min + d.then.min) + part(1, "Choisissez 1 corporation", d.options, picks, d.min, "toggle") + part(2, `Choisissez ${d.then.min} préludes`, d.then.options, picks2, d.then.min, "toggle2")
       + (d.refs?.length ? `<h3 class="sep">Vos cartes de départ, à acheter ensuite</h3><div class="cards refs">${d.refs.map(c => cardHTML(c)).join("")}</div>` : "")
-      + `<div class="pickfoot"><small>${chosen || "Rien de choisi pour l'instant"}</small><button class="primary" ${ready ? "" : "disabled"} onclick="api('answer', {picks, then: picks2})">Valider 1 corporation et ${d.then.min} préludes</button></div>`;
+      + `<div class="pickfoot"><small>${chosen.length} choisie(s) sur ${d.min + d.then.min}</small><button class="primary" ${ready ? "" : "disabled"} onclick="api('answer', {picks, then: picks2})">Valider 1 corporation et ${d.then.min} préludes</button></div>`;
   } else if (d.kind === "cards") {
     const need = d.min === d.max ? `Choisissez ${d.min}` : `Choisissez de ${d.min} à ${d.max}`;
-    body = `<p>${need} — ${picks.length} sélectionnée(s)</p><div class="cards">${d.options.map((x, i) => cardHTML(x.card, "pick " + (picks.includes(i) ? "picked" : ""), `onclick="toggle(${i})"`)).join("")}</div>
+    const buying = /(^| )achete/.test(d.title.toLowerCase());
+    d.options.forEach((x, i) => { x.card.spent = buying ? 3 * (picks.length + !picks.includes(i)) : 0; });   // ce qui restera après l'achat
+    const legend = d.options.some(x => x.card.avail) ? PLAY_LEGEND : "", big = d.options.length > 10 && !d.options[0].card.avail;
+    body = `${d.chosen?.length ? startStrip(d.chosen) : ""}<p>${need} — ${picks.length} sélectionnée(s)</p>${legend}${big ? filterBox(0, d.options) : ""}<div class="cards ${big ? "big" : ""}">${d.options.map((x, i) => cardHTML(x.card, "pick " + (picks.includes(i) ? "picked" : ""), `onclick="toggle(${i})"`)).join("")}</div>
     ${d.refs?.length ? `<h3 class="sep">Vos cartes et options, pour vous aider à choisir</h3><div class="cards refs">${d.refs.map(c => cardHTML(c)).join("")}</div>` : ""}
     <button class="primary" ${picks.length < d.min || picks.length > d.max ? "disabled" : ""} onclick="answer(picks)">${confirmLabel(d, picks.length)}</button>`;
   } else body = `<div class="opts">${d.options.map((x, i) => `<button onclick="answer([${i}])">${esc(x.label)}</button>`).join("")}</div>`;
   const scroll = o.firstElementChild?.scrollTop || 0;
   // cartes proposées (achat, draft, choix) : distribuées une à une la première fois qu'on les voit
   const offer = d.kind === "cards" ? [S.viewer, d.title, S.generation, ...d.options.map(x => x.card.name)].join("|") : "";
-  const deal = offer && offer !== dealt && !d.options.every(x => S.hand.some(c => c.name === x.card.name));
+  const deal = offer && offer !== dealt && d.options.length <= 10 && !d.options.every(x => S.hand.some(c => c.name === x.card.name));
   if (offer) dealt = offer;
   o.innerHTML = `<div class="modal ${deal ? "dealing" : ""}"><h2 style="color:${COLORS[d.player]}">${esc(title)}</h2>${body} <button onclick="peek=true;render()">Voir le plateau</button></div>`;
+  if (pickFilter.some(Boolean)) filterPicks();
   o.firstElementChild.scrollTop = scroll;
+  if (typing) { const box = document.getElementById(typing[0]); box?.focus({preventScroll: true}); box?.setSelectionRange(typing[1], typing[1]); }
 }
 function toggle(i) {
   if (picks.includes(i)) picks = picks.filter(x => x !== i);

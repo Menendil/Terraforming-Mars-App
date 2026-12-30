@@ -52,3 +52,5 @@ body[data-view=players] .game-buttons{display:flex!important}
 .seats button{flex:1;padding:7px;border-color:var(--pc);overflow:hidden;text-overflow:ellipsis}.seats button.on{background:var(--pc);color:#1c0d0d;font-weight:800}
 .lobbyname{display:flex;align-items:center;justify-content:center;gap:10px;margin:7px 0}
 .turnbadge{justify-content:center}.turnbadge>b{padding:3px 8px}.turnbadge>i{min-width:27px;padding:0 4px}
+
+.startstrip{top:-12px;margin:0 -12px 8px;padding:8px 12px}

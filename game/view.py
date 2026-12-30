@@ -1,9 +1,10 @@
 """Ce que l'interface reçoit, et le rejeu d'une sauvegarde."""
+from contextlib import contextmanager
+
 import ai
 import texts
 from automa import LEVELS
-from engine import COLONIES, FR, MECHANICS, STANDARDS, Game, load, special_actions
-
+from engine import COLONIES, FR, LIMITS, MECHANICS, STANDARDS, Game, load, special_actions
 
 PALETTE = 20  # nombre de couleurs proposées (voir PALETTE dans app.js)
 
@@ -63,12 +64,20 @@ def ai_turn(game, table):
                  or (not game.queue and game.stage == "actions" and game.active == i)), None)
 
 
+def score_setting(value):
+    """Scores visibles pendant la partie : "all", "mine" (le sien) ou "none". Avant la 1.14 : vrai ou faux."""
+    value = {True: "all", False: "mine"}.get(value, value)
+    if value not in ("all", "mine", "none"):
+        raise ValueError("Réglage des scores inconnu")
+    return value
+
+
 def new_game(meta):
     game = Game(meta["names"], seed=meta["seed"], prelude=meta["prelude"], draft=meta["draft"],
                 parallel=meta.get("parallel", False), banned=meta.get("banned", ()),
                 map=meta.get("map", "Tharsis"), goals=meta.get("goals", "map"), ext=meta.get("ext"),
-                rules=meta.get("rules", 1), automa=meta.get("automa"))
-    game.show_scores = meta.get("scores", True)  # sinon, chacun ne voit que le sien jusqu'à la fin
+                rules=meta.get("rules", 1), automa=meta.get("automa"), test=meta.get("test") or ())
+    game.show_scores = score_setting(meta.get("scores", True))
     return game
 
 
@@ -118,6 +127,70 @@ def card_view(g, card, p=None, once=True):
     return out
 
 
+def ranking(g, award):
+    """Classement actuel pour une récompense : [place, joueur, valeur], à égalité la même place."""
+    values = [g.measure(p, award["counter"]) for p in g.players]
+    return sorted([1 + sum(w > v for w in values), i, v] for i, v in enumerate(values))
+
+
+@contextmanager
+def as_started(g, p):
+    """Au départ, fait comme si la corporation et les préludes choisis étaient en jeu : badges, stock et productions fixes."""
+    if g.stage != "setup" or not p.preview:
+        yield
+        return
+    played, res, prod = p.played, dict(p.res), dict(p.prod)
+    p.played = p.preview
+    try:
+        for c in p.preview:
+            p.res["megacredits"] += c.get("startingMegaCredits", 0)
+            for kind, target in (("stock", p.res), ("production", p.prod)):
+                for r, n in c.get("behavior", {}).get(kind, {}).items():
+                    if isinstance(n, int):
+                        dict.__setitem__(target, r, target[r] + n)
+        yield
+    finally:
+        p.played = played
+        p.res.update(res)
+        dict.update(p.prod, prod)
+
+
+def availability(g, p, card):
+    """Ce qui empêche de jouer une carte. why : [sorte, texte], avec pour sorte
+    never (paramètre global dépassé), wait (paramètre global pas encore atteint) ou player (condition du joueur).
+    need : M€ à avoir, une fois déduits métaux et autres moyens de paiement ; None tant que le budget est inconnu."""
+    with as_started(g, p):
+        why = []
+        for r in card.get("requirements", []):
+            one = dict(card, requirements=[r])
+            if g.requirement_ok(p, one):
+                continue
+            name = next((k for k in LIMITS if k in r), None)
+            text = texts.requirement_text(one)
+            if name:
+                now = getattr(g, name)
+                text += f" (actuel : {now}{ {'temperature': ' °C', 'oceans': ''}.get(name, ' %')})"
+            why.append(["never" if r.get("max") else "wait" if name else "player", text])
+        if not why and not g.requirement_ok(p, card):
+            why.append(["player", "badges manquants : " + texts.requirement_text(card)])
+        if not why and not g.can_play(p, card, free_cost=True):
+            why.append(["player", "effet impossible pour l'instant"])
+        known = g.stage != "setup" or bool(p.preview)
+        tags, values = card.get("tags", []), g.values(p)
+        other = sum(p.res[r] * values[r] for r, t in (("steel", "building"), ("titanium", "space")) if t in tags)
+        other += sum(v * n for v, n in g.substitutes(p, card).values()) + g.money(p) - p.res["megacredits"]
+        need = max(0, g.cost(p, card) - other) if known else None
+        return {"why": why, "need": need, "have": p.res["megacredits"]}
+
+
+def offered(g, card, p, once=True):
+    """Une carte à projet qu'on peut prendre ou garder : avec ce qui manque pour la jouer."""
+    out = card_view(g, card, p, once)
+    if card.get("cost") is not None:
+        out["avail"] = availability(g, p, card)
+    return out
+
+
 def turn_order(g, turn):
     """Les joueurs qui joueront après celui-ci, dans l'ordre ; ceux qui ont passé n'y sont plus."""
     n = len(g.players)
@@ -135,7 +208,7 @@ def state(g, seat=None):
         options = []
         for o in d.options:
             if "card" in o:
-                options.append({"card": card_view(g, o["card"], d.player, once=o["card"] in d.player.hand)})
+                options.append({"card": offered(g, o["card"], d.player, once=o["card"] in d.player.hand)})
             elif "space" in o:
                 options.append({"space": o["space"]})
             else:
@@ -146,7 +219,8 @@ def state(g, seat=None):
                     "then": None if following is None else {
                         "min": following.min, "max": following.max,
                         "options": [{"card": card_view(g, o["card"], d.player)} for o in following.options]},
-                    "refs": [card_view(g, c, d.player, once=False) for c in d.extra.get("refs", [])]}
+                    "refs": [offered(g, c, d.player, once=False) for c in d.extra.get("refs", [])],
+                    "chosen": [card_view(g, c) for c in d.player.preview] if g.stage == "setup" else []}
     actions = g.turn_actions() if viewer.index == g.active else []
     for a in actions:
         if a["type"] == "play":
@@ -161,7 +235,7 @@ def state(g, seat=None):
             for k, (value, n) in g.substitutes(viewer, card).items():
                 a["rates"][k] = [FR[k].capitalize() if k in FR else f"Ressources de {k}", value, n]
             a["usable"] = [k for k, r in a["rates"].items() if r[2] > 0]
-    players = []
+    players, shown = [], getattr(g, "show_scores", "all")
     for p in g.players:
         players.append({
             "name": p.name, "tr": p.tr, "res": p.res, "prod": p.prod, "passed": p.passed,
@@ -170,7 +244,7 @@ def state(g, seat=None):
             "corpCard": card_view(g, p.corp, p) if p.corp else None, "corp": p.corp["name"] if p.corp else None,
             "played": [card_view(g, c, p) for c in p.played],
             "tags": {} if p.bot else {t: p.tags(t) for t in texts.TAGS if p.tags(t)},
-            "score": g.score(p) if p is viewer or g.over or getattr(g, "show_scores", True) else None,
+            "score": g.score(p) if g.over or shown == "all" or shown == "mine" and p is viewer else None,
             "plantCost": g.plant_cost(p),
             "fleets": p.fleets - p.trades, "floaters": g.floaters(p)})
     return {
@@ -186,12 +260,12 @@ def state(g, seat=None):
         "active": g.active, "viewer": viewer.index, "turn": turn.index, "over": g.over, "stage": g.stage,
         "won": g.over and (g.score(g.players[0])["total"] > g.score(g.automa)["total"] and not g.lost if g.automa
                            else g.solo and g.terraformed()), "lost": g.lost,
-        "players": players, "hand": [card_view(g, c, viewer) for c in viewer.hand],
+        "players": players, "hand": [offered(g, c, viewer) for c in viewer.hand],
         "cells": [{k: c.get(k) for k in ("id", "row", "x", "kind", "bonus", "tile", "owner",
                                          "claimed", "reserved", "card", "nomads", "cathedral")} for c in g.cells.values()],
         "colonies": g.colonies,
         "milestones": [dict(m, owner=g.claimed.get(i)) for i, m in enumerate(g.milestones)],
-        "awards": [dict(a, owner=g.funded.get(i)) for i, a in enumerate(g.awards)],
+        "awards": [dict(a, owner=g.funded.get(i), ranks=ranking(g, a)) for i, a in enumerate(g.awards)],
         "awardCost": g.award_cost(viewer), "milestoneCost": g.milestone_cost(viewer),
         "standards": {k: {"name": n, "cost": g.standard_cost(viewer, k)} for k, (n, _) in STANDARDS.items()
                       if g.has_standard(k)},

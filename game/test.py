@@ -21,9 +21,9 @@ EXTENSIONS = ({}, {"venus": "both", "colonies": "both", "turmoil": "rules", "pro
 ALL = EXTENSIONS[1]
 
 
-def random_game(seed, players, prelude=True, draft=False, map="Tharsis", goals="map", ext=None, automa=None):
+def random_game(seed, players, prelude=True, draft=False, map="Tharsis", goals="map", ext=None, automa=None, test=()):
     rng = random.Random(seed)
-    g = Game(players, seed=seed, prelude=prelude, draft=draft, map=map, goals=goals, ext=ext, automa=automa)
+    g = Game(players, seed=seed, prelude=prelude, draft=draft, map=map, goals=goals, ext=ext, automa=automa, test=test)
     size = None
     for _ in range(20000):
         if g.over:
@@ -412,17 +412,81 @@ def prelude2_rules():
 
 
 def hidden_scores():
-    """Option « scores des autres » décochée : chacun ne reçoit que le sien, puis tout à la fin."""
+    """Scores dans les fiches : de tous, le sien seulement, ou aucun ; tout s'affiche à la fin."""
     from view import new_game, state
     meta = {"names": ["A", "B", "C"], "seed": 2, "prelude": True, "draft": False, "rules": 4}
-    for shown in (True, False):
-        g = new_game(dict(meta, scores=shown))
+    for setting in ("all", "mine", "none", True, False):  # vrai et faux : parties d'avant la 1.14
+        g = new_game(dict(meta, scores=setting))
         for seat in range(3):
             seen = [p["score"] is not None for p in state(g, seat)["players"]]
-            assert seen == [shown or i == seat for i in range(3)]
+            assert seen == [setting in ("all", True) or setting in ("mine", False) and i == seat for i in range(3)]
         g.over = True
         assert all(p["score"] for p in state(g, 0)["players"])
-    assert state(new_game(meta), 0)["players"][1]["score"]  # anciennes parties : scores visibles
+    assert state(new_game(meta), 0)["players"][1]["score"]
+
+
+def shown_on_cards():
+    """Ce que l'écran dit d'une carte : jouable, trop chère, prérequis à venir ou dépassé ; classement des récompenses."""
+    from view import availability, ranking, state
+    cards = {c["name"]: c for c in load("cartes")}
+    g = Game(["A", "B", "C"], seed=5)
+    rng = random.Random(5)
+    first = state(g)["decision"]  # corporation pas encore choisie : aucun budget annoncé
+    assert first["chosen"] == [] and all(c["avail"]["need"] is None for c in first["refs"])
+    while not g.players[0].preview:
+        choose_randomly(g, rng)
+    p, preview = g.players[0], [c["name"] for c in g.players[0].preview]
+    before = dict(p.res), dict(p.prod), list(p.played)
+    d = state(g, 0)["decision"]
+    assert [c["name"] for c in d["chosen"]] == preview and len(preview) == 3
+    assert all(o["card"]["avail"]["have"] >= p.preview[0]["startingMegaCredits"] - 20 for o in d["options"])
+    assert before == (p.res, p.prod, p.played)
+    while g.pending():
+        choose_randomly(g, rng)
+    p = g.players[g.active]
+    p.played, p.next_bonus, p.next_discount = [], 0, 0
+    p.res.update(dict.fromkeys(p.res, 0), megacredits=10)
+    kinds = lambda name: [w[0] for w in availability(g, p, cards[name])["why"]]
+    g.temperature, g.oxygen, g.oceans = -30, 0, 0
+    assert kinds("Kelp Farming") == ["wait"] and kinds("Colonizer Training Camp") == []
+    g.oxygen = 6
+    assert kinds("Colonizer Training Camp") == ["never"]
+    assert "actuel : 6 %" in availability(g, p, cards["Colonizer Training Camp"])["why"][0][1]
+    p.played = [{"name": "x", "type": "active", "tags": [], "requirementBonus": {"steps": 2}}]
+    assert kinds("Colonizer Training Camp") == []  # un effet du joueur repousse la limite
+    p.played = []
+    assert kinds("Mass Converter") == ["player"]  # 5 badges science
+    a = availability(g, p, cards["Asteroid"])
+    assert a["why"] == [] and (a["need"], a["have"]) == (14, 10)
+    p.res["titanium"] = 2
+    assert availability(g, p, cards["Asteroid"])["need"] == 8
+    for c in g.players[0].hand + g.players[1].hand + list(cards.values()):  # même verdict que le moteur
+        a = availability(g, p, c)
+        assert (not a["why"] and a["need"] <= a["have"]) == g.can_play(p, c), c["name"]
+    award = {"counter": "tr"}
+    for q, n in zip(g.players, (20, 25, 25)):
+        q.tr = n
+    assert ranking(g, award) == [[1, 1, 25], [1, 2, 25], [3, 0, 20]]
+
+
+def test_mode():
+    """Mode test : l'humain choisit parmi tout, l'IA garde son tirage, et rien n'est pioché deux fois."""
+    for parallel in (True, False):
+        g = Game(["A", "B"], seed=3, test=[0], parallel=parallel, ext={"prelude2": "cards"})
+        corps, preludes = len(load("corporations")) + 5, len(load("preludes")) + 15
+        d = g.pending_for(0)
+        assert len(d.options) == corps - 2 and len(g.followup(d).options) == preludes - 4
+        names = [o["card"]["name"] for o in d.options]
+        assert names == sorted(names)
+        rng = random.Random(1)
+        while g.pending():
+            choose_randomly(g, rng)
+        mine = {g.players[0].corp["name"]} | {c["name"] for c in g.players[0].played if c["type"] == "prelude"}
+        assert not mine & {c["name"] for c in g.corp_deck + g.prelude_deck}
+    for seed in range(12):  # parties complètes, tout le monde choisit
+        players = ["A", "B", "C", "D"][:2 + seed % 3]
+        random_game(seed, players, prelude=seed % 4 != 3, draft=seed % 2 == 1,
+                    ext=EXTENSIONS[seed % len(EXTENSIONS)], test=range(len(players)))
 
 
 def turmoil_rules():
@@ -592,6 +656,8 @@ if __name__ == "__main__":
     automa_rules()
     prelude2_rules()
     hidden_scores()
+    shown_on_cards()
+    test_mode()
     table_rules()
     turmoil_rules()
     extension_rules()
