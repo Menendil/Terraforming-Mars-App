@@ -797,3 +797,60 @@ def old_mine(g, p, card):
 @play("High Circles")
 def circles(g, p, card):
     p.hand += g.draw_matching(1, test=lambda c: any("party" in r for r in c.get("requirements", [])))
+
+
+# ------------------------------------------------------------ cartes inédites (data/inedites.json)
+def on_pass(g, p):
+    """Syndicat des huit heures : premier à passer dans la génération."""
+    if p.has("Syndicat des huit heures") and not any(q.passed for q in g.players if q is not p):
+        p.hand += g.draw(1)
+        p.res["megacredits"] += 3
+        g.note("Syndicat des huit heures : premier à passer, +1 carte et +3 M€", p, "info", "Syndicat des huit heures")
+
+
+def on_goal(g, p):
+    """Presse d'opposition : un adversaire prend un jalon ou finance une récompense."""
+    for q in g.players:
+        if q is not p and q.has("Presse d'opposition"):
+            q.res["megacredits"] += 5
+            g.note(f"Presse d'opposition : +5 M€ pour {q.name}", q, "info", "Presse d'opposition")
+
+
+def on_production(g, p):
+    """Caisson d'hibernation : un cube de moins, 8 M€ de plus. Les cubes ne sont pas des ressources de carte."""
+    name = "Caisson d'hibernation"
+    if p.resources.get(name):
+        p.resources[name] -= 1
+        p.res["megacredits"] += 8
+        g.note(f"{name} : +8 M€ pour {p.name}, reste {p.resources[name]} cube(s)", p, "info", name)
+
+
+@play("Caisson d'hibernation")
+def caisson(g, p, card):
+    p.resources[card["name"]] = 4
+
+
+@play("Dernier convoi")
+def convoy(g, p, card):
+    p.tr -= 2
+
+
+@play("Colloque interplanétaire")
+def symposium(g, p, card):
+    for q in rivals(g, p):
+        if not q.bot:
+            q.hand += g.draw(1)
+
+
+def exchange(g, p, card):
+    def then(sel):
+        for o in sel:
+            p.hand.remove(o["card"])
+            g.discard.append(o["card"])
+            p.res["megacredits"] += min(8, o["card"].get("cost", 0) // 2)
+    g.ask(p, "Bourse d'Olympe : défaussez 1 carte et gagnez la moitié de son coût (8 M€ au plus)",
+          [{"card": c} for c in p.hand], then, kind="cards")
+
+
+ACTIONS["Bourse d'Olympe"] = (lambda g, p, c: bool(p.hand), exchange)
+ACTIONS["Sanctuaire boréal"] = (lambda g, p, c: g.temperature <= -10, lambda g, p, c: g.add_resource(p, c["name"], 1))

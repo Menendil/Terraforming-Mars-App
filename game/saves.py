@@ -10,7 +10,7 @@ from pathlib import Path
 
 from view import PALETTE, replay
 
-RULES = 8            # version des règles de cette application (voir engine.Game)
+RULES = 9            # version des règles de cette application (voir engine.Game)
 BIGGEST = 5_000_000  # octets : bien plus qu'une longue partie
 
 

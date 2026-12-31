@@ -74,7 +74,7 @@ def extension_cards(ext, rules=7, prelude=True, solo=False):
     cards : cartes jouables sans la mécanique de l'extension ; rules : la mécanique et les cartes qui s'en servent."""
     active = {m for m in MECHANICS if ext.get(m) in ("rules", "both")}
     out = []
-    for c in load("extensions"):
+    for c in load("extensions") + [c for c in load("inedites") if c["type"] not in ("corporation", "prelude")]:
         mode, needs = ext.get(c["set"], "off"), set(c.get("needs", []))
         if mode == "off" or not needs <= active:
             continue
@@ -93,13 +93,19 @@ def extension_cards(ext, rules=7, prelude=True, solo=False):
                                    or c.get("needsRivals") and solo)]
 
 
-def starters(kind, ext, rules, automa=None):
-    """Corporations ou préludes de la boîte de base, puis ceux de Prélude 2."""
+def starters(kind, ext, rules, automa=None, solo=False):
+    """Corporations ou préludes de la boîte de base, puis ceux de Prélude 2 et les cartes inédites."""
     out = load({"corporation": "corporations", "prelude": "preludes"}[kind])
+    if rules < 9:  # parties commencées avant la 1.19 : Aquifer Turbines ne posait pas son océan
+        for c in out:
+            if c["name"] == "Aquifer Turbines":
+                del c["behavior"]["ocean"]
     if rules > 2 and ext.get("prelude2") == "cards":  # le livret Automa retire Recession
         active = {m for m in MECHANICS if rules > 3 and ext.get(m) in ("rules", "both")}
         out += [c for c in load("prelude2") if c["type"] == kind and set(c.get("needs", [])) <= active
                 and not (automa and c["name"] == "Recession")]
+    if ext.get("inedites") == "cards":
+        out += [c for c in load("inedites") if c["type"] == kind and not (c.get("needsRivals") and solo)]
     return out
 
 
@@ -185,7 +191,7 @@ class Game:
                  map="Tharsis", goals="map", ext=None, rules=7, automa=None, test=()):
         """automa : niveau de MarsBot pour une partie à un joueur contre lui, ou None.
         test : places qui choisissent leur corporation et leurs préludes parmi toutes les cartes (mode test).
-        rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8 ; 3 : avant la 1.9 ; 4 : avant la 1.11 ; 5 : avant la 1.12 ; 6 : avant la 1.15)."""
+        rules : version des règles, pour rejouer les anciennes sauvegardes (1 : avant la 1.6 ; 2 : avant la 1.8 ; 3 : avant la 1.9 ; 4 : avant la 1.11 ; 5 : avant la 1.12 ; 6 : avant la 1.15 ; 8 : avant la 1.19)."""
         if not 1 <= len(players) <= 5:
             raise ValueError("De 1 à 5 joueurs")
         self.parallel = parallel  # un écran par joueur : les choix indépendants se font en même temps
@@ -254,11 +260,11 @@ class Game:
         cards = [c for c in cards if c["name"] not in replaced] + extra
         self.deck = self.rng.sample(cards, len(cards))
         self.discard = []
-        corps = [c for c in starters("corporation", ext, rules, automa) if c["name"] not in banned]
+        corps = [c for c in starters("corporation", ext, rules, automa, self.solo) if c["name"] not in banned]
         if not prelude:
             corps = [c for c in corps if c["set"] != "prelude"]
         self.corp_deck = self.rng.sample(corps, len(corps))
-        preludes = [c for c in starters("prelude", ext, rules, automa) if c["name"] not in banned]
+        preludes = [c for c in starters("prelude", ext, rules, automa, self.solo) if c["name"] not in banned]
         n = len(self.players)
         for have, need, what in ((len(corps), 2 * n, "corporations"), (len(cards), 20 * n, "cartes"),
                                  (len(preludes), 4 * n if prelude else 0, "préludes")):
@@ -1644,12 +1650,14 @@ class Game:
         self.note(f"{p.name} revendique le jalon {self.milestones[i]['name']}", p, "milestone")
         self.pay(p, self.milestone_cost(p))
         self.claimed[i] = p.index
+        extensions().on_goal(self, p)
 
     def fund_award(self, p, i, free=False):
         self.note(f"{p.name} finance la récompense {self.awards[i]['name']}", p, "award")
         if not free:
             self.pay(p, self.award_cost(p))
         self.funded[i] = p.index
+        extensions().on_goal(self, p)
 
     # --------------------------------------------------------------- tour de jeu
     def due(self, p, action):
@@ -1709,6 +1717,7 @@ class Game:
         if kind == "pass":
             p.passed = True
             self.note(f"{p.name} passe", p, "pass")
+            extensions().on_pass(self, p)
             self.next_turn()
         elif kind == "end":
             self.next_turn()
@@ -1812,6 +1821,7 @@ class Game:
             p.res["megacredits"] = max(0, p.res["megacredits"] + p.prod["megacredits"] + p.tr)
             for r in RES[1:]:
                 p.res[r] += p.prod[r]
+            extensions().on_production(self, p)
             p.passed, p.actions_done, p.tr_raised, p.tr_blocked = False, 0, False, False
             p.used, p.attackers = set(), set()
         self.plants_removed = False

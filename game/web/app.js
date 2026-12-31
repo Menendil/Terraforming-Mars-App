@@ -307,6 +307,13 @@ const SPECIAL_ICONS = {
   "High Circles": () => item(ICON.card + "<small>à parti</small>"),
   "Terraforming Deal": () => ON(ICON.tr, R_("megacredits", 2)),
   "World Government Advisor": () => ACT("", OR_(item(ICON.temperature), item(ICON.oxygen), item(ICON.ocean))),
+  "Bourse d'Olympe": () => ACT(item(ICON.card), item(resIcon("megacredits", "½") + "<small>de son coût, 8 max</small>")),
+  "Syndicat des huit heures": () => ON("<small>1er à passer</small>", item(ICON.card) + R_("megacredits", 3)),
+  "Dernier convoi": () => item("<b>−2</b>" + ICON.tr),
+  "Caisson d'hibernation": () => ON("<small>4 productions</small>", R_("megacredits", 8)),
+  "Colloque interplanétaire": () => item("<b>+</b>" + ANY(ICON.card)),
+  "Sanctuaire boréal": () => ACT(`<small>−10 °C ou moins</small>`, plus(ICON.animal)),
+  "Presse d'opposition": () => ON(ANY("🏆 🥇"), R_("megacredits", 5)),
   "Indentured Workers": () => item(ICON.card + "<b>:</b><b>−</b>" + resIcon("megacredits", 8)),
   "Eccentric Sponsor": () => item(ICON.card + "<b>:</b><b>−</b>" + resIcon("megacredits", 25)),
 };
@@ -721,7 +728,7 @@ function setupHTML() {
   ${setup.goals === "custom" ? `<button class="goalbutton" onclick="openGoals()">${goalCount()}</button>` : preview}`;
 }
 /* ---------- extensions : cartes compatibles, mécanique, ou les deux ---------- */
-const EXT = {venus: "Vénus", colonies: "Colonies", turmoil: "Turmoil", promo: "Cartes promo", prelude2: "Prélude 2"};
+const EXT = {venus: "Vénus", colonies: "Colonies", turmoil: "Turmoil", promo: "Cartes promo", prelude2: "Prélude 2", inedites: "Cartes inédites"};
 function extensionsHTML(option) {
   if (!extData) return "";
   const ext = extNow(), bot = withBot(), has = k => ["rules", "both"].includes(ext[k]);
@@ -737,6 +744,8 @@ function extensionsHTML(option) {
     `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", "Avec", setup.ext.prelude2)}</select></label>`);
   const more = extData.prelude2.starters, preludes = ["venus", "colonies", "turmoil"].reduce((n, k) => n + (has(k) ? more["preludes+" + k] : 0), more.preludes) - (bot ? 1 : 0);
   if (setup.ext.prelude2 === "cards") rows.push(`<small class="hint">Prélude 2 ajoute ${more.corporations} corporations, ${preludes} préludes (si la partie en utilise) et ${p2} carte(s) projet${p2 || bot ? "" : ". La mécanique de Vénus, de Colonies ou de Turmoil en ajoute d'autres"}.</small>`);
+  rows.push(`<label class="pickrow">${ICON.card}<span>${EXT.inedites}</span><select onchange="setExt('inedites', this.value)">${option("off", "Sans", setup.ext.inedites || "off")}${option("cards", "Avec", setup.ext.inedites)}</select></label>`);
+  if (setup.ext.inedites === "cards") rows.push(`<small class="hint">11 cartes maison : 2 corporations, 3 préludes et 6 projets. Leur équilibre est calculé, pas encore éprouvé en partie. Deux d'entre elles demandent un adversaire : elles sont retirées en solo.</small>`);
   const hints = bot ? ["MarsBot ne connaît pas encore les règles de Vénus, de Colonies et de Turmoil : seules leurs cartes compatibles sont proposées."] : [];
   return `<div class="exts"><b>Extensions</b><small>Cartes compatibles : elles n'utilisent ni les badges ni les règles de l'extension.</small>${rows.join("")}${hints.map(h => `<small class="hint">${h}</small>`).join("")}</div>`;
 }

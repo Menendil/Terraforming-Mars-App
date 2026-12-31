@@ -1,0 +1,13 @@
+[
+  {"name": "Bourse d'Olympe", "set": "inedites", "type": "corporation", "tags": ["earth"], "startingMegaCredits": 38},
+  {"name": "Syndicat des huit heures", "set": "inedites", "type": "corporation", "tags": [], "needsRivals": true, "startingMegaCredits": 46},
+  {"name": "Dernier convoi", "set": "inedites", "type": "prelude", "tags": [], "behavior": {"stock": {"megacredits": 34}}},
+  {"name": "Pari des pionniers", "set": "inedites", "type": "prelude", "tags": [], "behavior": {"production": {"megacredits": -4, "titanium": 2, "heat": 1}, "drawCard": 3}},
+  {"name": "Caisson d'hibernation", "set": "inedites", "type": "prelude", "tags": []},
+  {"name": "Reconversion des mines", "set": "inedites", "type": "event", "tags": ["space"], "cost": 11, "behavior": {"production": {"titanium": -1, "plants": 2}, "tr": 1}},
+  {"name": "Raffinerie de titane", "set": "inedites", "type": "active", "tags": ["building"], "cost": 6, "action": {"spend": {"steel": 2}, "stock": {"titanium": 2}}},
+  {"name": "Monument aux fondateurs", "set": "inedites", "type": "automated", "tags": ["building"], "cost": 7, "requirements": [{"oxygen": 5, "max": true}], "victoryPoints": 4, "behavior": {"production": {"megacredits": -3}}},
+  {"name": "Colloque interplanétaire", "set": "inedites", "type": "automated", "tags": ["science", "earth"], "cost": 18, "behavior": {"tr": 2, "drawCard": 2}},
+  {"name": "Sanctuaire boréal", "set": "inedites", "type": "active", "tags": ["animal"], "cost": 13, "requirements": [{"temperature": -14, "max": true}], "victoryPoints": {"resourcesHere": {}}, "resourceType": "Animal"},
+  {"name": "Presse d'opposition", "set": "inedites", "type": "active", "tags": ["earth"], "cost": 8, "needsRivals": true}
+]

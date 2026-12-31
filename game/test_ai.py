@@ -7,7 +7,7 @@ import tempfile
 import ai
 from host import Host
 
-FULL = {"venus": "both", "colonies": "both", "turmoil": "rules", "promo": "cards", "prelude2": "cards"}
+FULL = {"venus": "both", "colonies": "both", "turmoil": "rules", "promo": "cards", "prelude2": "cards", "inedites": "cards"}
 
 MAPS = ("Tharsis", "Vastitas Borealis", "Amazonis Planitia", "Utopia Planitia", "Terra Cimmeria", "Hellas", "Elysium")
 

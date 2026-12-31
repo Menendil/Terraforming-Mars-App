@@ -52,6 +52,8 @@ Dans le salon, l'hôte choisit pour Vénus et Colonies : les cartes compatibles 
 la mécanique avec les cartes qui s'en servent, ou les deux. Les cartes promo et Prélude 2 s'ajoutent à part.
 Seules les cartes projet sont reprises, sauf pour Prélude 2 qui ajoute aussi ses 5 corporations et ses 25 préludes :
 15 utilisables seuls, 10 avec la mécanique de Vénus, de Colonies ou de Turmoil (Recession est retirée contre MarsBot). Absent : Self-replicating Robots.
+Les cartes inédites (`game/data/inedites.json`) sont onze cartes maison, en option : 2 corporations, 3 préludes et 6 projets.
+Leur prix suit un barème tiré des cartes officielles. Syndicat des huit heures et Presse d'opposition sont retirées en solo.
 Turmoil ajoute les partis, les délégués et les événements mondiaux (règle de base : une politique et un bonus par parti).
 
 ## Plateaux

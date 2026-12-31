@@ -148,6 +148,8 @@ def card_view(g, card, p=None, once=True):
         if card.get("resourceType"):
             out["resources"] = p.card_resources(card)
             out["resourceType"] = card["resourceType"]
+        elif card["name"] == "Caisson d'hibernation":
+            out["resources"], out["resourceType"] = p.card_resources(card), "cube(s)"
         out["hasAction"] = "action" in card or card["name"] in special_actions()
         out["used"] = card["name"] in p.used
         out["points"] = g.card_points(p, card)
@@ -315,7 +317,7 @@ def catalog():
     """Ce qu'on peut choisir avant la partie : cartes à bannir, jalons et récompenses."""
     goals, maps = load("objectifs"), [m["name"] for m in load("maps")]
     sizes = {}
-    for c in load("extensions"):
+    for c in load("extensions") + load("inedites"):
         needs = c.get("needs", [])
         size = sizes.setdefault(c["set"], {"cards": 0, "rules": 0, "venusCards": 0, "venusRules": 0, "needs": {}})
         kind = "rules" if c["set"] in MECHANICS and needs else "cards"
@@ -332,6 +334,7 @@ def catalog():
     return {"goals": goals, "maps": maps, "extensions": sizes, "cards": [{"name": c["name"], "kind": kind, "type": c["type"], "tags": c.get("tags", []), "cost": c.get("cost"),
              "text": texts.card_text(c), "set": c.get("set")}
             for kind, file in (("corporations", "corporations"), ("preludes", "preludes"), ("cartes", "cartes"),
-                               ("cartes", "extensions"), ("corporations", "prelude2"), ("preludes", "prelude2"))
+                               ("cartes", "extensions"), ("corporations", "prelude2"), ("preludes", "prelude2"),
+                               ("corporations", "inedites"), ("preludes", "inedites"), ("cartes", "inedites"))
             for c in sorted(load(file), key=lambda c: c["name"])
-            if file != "prelude2" or c["type"] + "s" == kind]}
+            if file not in ("prelude2", "inedites") or {"corporation": "corporations", "prelude": "preludes"}.get(c["type"], "cartes") == kind]}
