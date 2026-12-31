@@ -318,3 +318,4 @@ main{display:grid;grid-template-columns:290px minmax(380px,1fr) 280px;align-item
 .save{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;text-align:left;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px auto;max-width:560px}
 .save>div:first-child{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}.save small{display:block;color:var(--muted)}
 .saveacts{display:flex;gap:6px}.autosave{margin-left:auto;color:var(--muted);font-size:12px}p.autosave{margin:8px 0 0;text-align:center}
+.paysum{font-size:16px}.paylost{color:#ffb35c}

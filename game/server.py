@@ -111,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
                     seats = [(n, c, x) for (n, c), x in zip(rows, levels)]
                     random.shuffle(seats)  # ordre du tour tiré au sort
                     META = {"seed": random.randrange(2 ** 31), "names": [n for n, _, _ in seats], "ais": [x for *_, x in seats],
-                            "rules": 7,
+                            "rules": 8,
                             "prelude": bool(body.get("prelude", True)), "draft": bool(body.get("draft")),
                             "colors": [c for _, c, _ in seats], "ext": body.get("ext") or {},
                             "automa": None if any(levels) else automa_level(body, names), "scores": score_setting(body.get("scores", True)),

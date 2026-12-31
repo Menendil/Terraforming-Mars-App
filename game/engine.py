@@ -276,6 +276,7 @@ class Game:
             self.last_generation = 17 if prelude else 19
         self.first = 0
         self.active = 0
+        self.wanted = self.chosen = None  # paiement et option choisis pour l'action en cours
         self.over = self.lost = False  # lost : contre MarsBot, plus de générations
         self.stage = "setup"
         self.stats = []        # relevés pour les courbes de fin de partie : un au départ, puis un par génération
@@ -1001,7 +1002,8 @@ class Game:
                 self.add_resource(p, r, -n)
 
     def pay(self, p, amount, **kw):
-        payment = self.payment(p, amount, **kw)
+        wanted, self.wanted = self.wanted, None  # paiement choisi par le joueur pour son action
+        payment = self.payment(p, amount, wanted=wanted, **kw)
         if payment is None:
             raise ValueError("Pas assez de ressources")
         self.spend(p, payment)
@@ -1359,7 +1361,29 @@ class Game:
             return False
         return True
 
+    def ways(self, p, card):
+        """Façons d'utiliser une action bleue : (numéro de l'option ou None, libellé, prix en M€, acier ?, titane ?)."""
+        import special
+        name = card["name"]
+        if name in special.PRICES:
+            return [(None, name, *special.PRICES[name], False)]
+        if name in special.ACTIONS or "action" not in card:
+            return []
+        a = card["action"]
+        rows = enumerate(a["or"]["behaviors"]) if "or" in a else [(None, a)]
+        spend = lambda x, k: x.get("spend", {}).get(k, False)
+        return [(i, describe_behavior(x), spend(x, "megacredits") or 0, spend(x, "canUseSteel"), spend(x, "canUseTitanium"))
+                for i, x in rows if self.can_action_data(p, card, x)]
+
+    def check_action(self, p, card, wanted, choice):
+        """Refuse un choix ou un paiement impossible avant de toucher à quoi que ce soit."""
+        way = next((w for w in self.ways(p, card) if w[0] == choice), None)
+        if way is None or wanted is not None and self.payment(p, way[2], way[3], way[4], wanted=wanted) is None:
+            raise ValueError("Paiement impossible")
+
     def do_action(self, p, card, a):
+        if "or" in a and self.chosen is not None:  # option déjà choisie à l'écran, avec son paiement
+            a = a["or"]["behaviors"][self.chosen]
         if "or" in a:
             options = [(describe_behavior(x), lambda x=x: self.do_action(p, card, x))
                        for x in a["or"]["behaviors"] if self.can_action_data(p, card, x)]
@@ -1628,6 +1652,23 @@ class Game:
         self.funded[i] = p.index
 
     # --------------------------------------------------------------- tour de jeu
+    def due(self, p, action):
+        """Prix en M€ d'une action qui ne se paie ni en acier ni en titane ; None pour les autres."""
+        kind = action["type"]
+        if kind == "standard" and action["key"] != "sell":
+            return self.standard_cost(p, action["key"])
+        if kind == "milestone":
+            return self.milestone_cost(p)
+        if kind == "award":
+            return self.award_cost(p)
+        if kind == "delegate":
+            return self.turmoil.lobby_cost(p)
+        if kind == "policy":
+            return 10
+        if kind == "trade" and action["pay"] == "megacredits":
+            return self.trade_costs(p)["megacredits"]
+        return None
+
     def turn_actions(self):
         """Actions possibles du joueur actif quand aucune décision n'est en attente."""
         if self.over or self.queue or self.stage != "actions":
@@ -1657,11 +1698,13 @@ class Game:
         return 8 - sum(c.get("behavior", {}).get("greeneryDiscount", 0) for c in p.played)
 
     def act(self, action):
-        wanted = action.get("payment")
-        base = {k: v for k, v in action.items() if k != "payment"}
+        wanted, choice = action.get("payment"), action.get("choice")
+        base = {k: v for k, v in action.items() if k not in ("payment", "choice")}
         if base not in self.turn_actions():
             raise ValueError("Action impossible")
         p, kind = self.players[self.active], action["type"]
+        if kind == "card" and (wanted is not None or choice is not None):
+            self.check_action(p, next(c for c in p.played if c["name"] == action["name"]), wanted, choice)
         p.boosted = False
         if kind == "pass":
             p.passed = True
@@ -1684,7 +1727,11 @@ class Game:
                     p.res["heat"] -= 8
                     self.raise_global(p, "temperature", 1)
                 elif kind == "card":
-                    self.use_card(p, action["name"])
+                    self.wanted, self.chosen = wanted, choice
+                    try:
+                        self.use_card(p, action["name"])
+                    finally:
+                        self.wanted = self.chosen = None
                 elif kind == "milestone":
                     self.claim(p, action["index"])
                 elif kind == "delegate":
@@ -1920,7 +1967,7 @@ class Game:
                 p.res["megacredits"] += 3
         if steps and isinstance(spec["trade"][0], list):
             self.choose(p, f"{t['name']} : avancer le curseur avant de commercer ?",
-                        [(f"{FR[spec['trade'][0][t['track'] + s][5:]]} : production +1", lambda s=s: go(s))
+                        [(f"{'Avancer de ' + str(s) if s else 'Ne pas avancer'} : {FR[spec['trade'][0][t['track'] + s][5:]]}, production +1", lambda s=s: go(s))
                          for s in (0, steps)], auto=False)
         else:
             go(steps)
@@ -2072,5 +2119,5 @@ def special_actions():
 
 
 def describe_behavior(b):
-    from texts import behavior_text
-    return behavior_text(b)
+    from texts import choice_text
+    return choice_text(b)

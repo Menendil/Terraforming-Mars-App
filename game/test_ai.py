@@ -47,7 +47,7 @@ class Client:
             self.ask("answer", picks=self.pick(d), **more, **mine)
         else:
             a = self.rng.choice(s["actions"])
-            self.ask("act", action={k: v for k, v in a.items() if k not in ("auto", "usable", "rates")}, **mine)
+            self.ask("act", action={k: v for k, v in a.items() if k not in ("auto", "usable", "rates", "ways", "heat")}, **mine)
 
 
 def play(seed):

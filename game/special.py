@@ -6,6 +6,9 @@ ACTIONS[nom] = (possible?, faire)   action bleue particulière
 TEXT dans texts.py décrit ces effets.
 """
 PLAY, CAN_PLAY, ACTIONS = {}, {}, {}
+# Prix en M€ des actions particulières : carte -> (prix, acier accepté). L'écran l'annonce avant de payer.
+PRICES = {"Search For Life": (1, False), "United Nations Mars Initiative": (3, False), "Robinson Industries": (4, False),
+          "St. Joseph of Cupertino Mission": (5, True)}
 
 
 def play(*names):

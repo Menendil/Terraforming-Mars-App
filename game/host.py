@@ -193,7 +193,7 @@ class Host:
             seats += [(AI, n, c, level) for (n, c), level in zip(rows[len(seats):], levels)]
             random.shuffle(seats)  # l'ordre du tour est tiré au sort : l'hôte n'est pas toujours premier
             self.meta = {"seed": random.randrange(2 ** 31), "names": [n for _, n, _, _ in seats], "parallel": True,
-                         "ais": [x for *_, x in seats], "colors": [c for _, _, c, _ in seats], "rules": 7, "ext": body.get("ext") or {},
+                         "ais": [x for *_, x in seats], "colors": [c for _, _, c, _ in seats], "rules": 8, "ext": body.get("ext") or {},
                          "automa": None if levels else automa_level(body, names), "scores": score_setting(body.get("scores", True)),
                          "test": [i for i, level in enumerate(x for *_, x in seats) if not level] if body.get("test") else [],
                          "prelude": bool(body.get("prelude", True)),

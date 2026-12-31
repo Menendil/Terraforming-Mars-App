@@ -33,6 +33,10 @@ def random_game(seed, players, prelude=True, draft=False, map="Tharsis", goals="
     for _ in range(20000):
         if g.over:
             return g
+        d = g.pending()
+        if d and d.kind == "choice":  # deux boutons identiques ne permettent pas de choisir
+            labels = [o["label"] for o in d.options]
+            assert len(set(labels)) == len(labels), (d.title, labels)
         if choose_randomly(g, rng):
             continue
         # aucune carte perdue ni en double : pioche, défausse, mains et cartes jouées
@@ -474,6 +478,87 @@ def shown_on_cards():
     assert ranking(g, award) == [[1, 1, 25], [1, 2, 25], [3, 0, 20]]
 
 
+def payments():
+    """Actions payables en métal ou en chaleur : l'écran l'annonce, le joueur choisit, rien ne part sans son accord."""
+    cards = {c["name"]: c for c in load("cartes") + load("extensions")}
+
+    def fresh(names, corp=None, **res):
+        g = Game(["A", "B"], seed=1, ext=ALL)
+        while g.pending():
+            choose_randomly(g, random.Random(1))
+        p = g.players[g.active]
+        p.played = [cards[n] for n in names]
+        p.first_actions, p.used, p.resources = [], set(), {}
+        p.res.update(dict.fromkeys(p.res, 0), **res)
+        for q in g.players:
+            q.hand = []
+        return g, p, lambda name: next(a for a in view.state(g)["actions"] if a.get("name") == name)
+    # Directed Impactors : 6 M€, titane accepté
+    g, p, action = fresh(["Directed Impactors"], megacredits=2, titanium=3)
+    [way] = action("Directed Impactors")["ways"]
+    assert (way["choice"], way["cost"], way["auto"], way["usable"]) == (1, 6, {"titanium": 2}, ["titanium"])
+    before = json.dumps([p.res, sorted(p.used), p.actions_done])
+    for wrong in ({"choice": 1, "payment": {"titanium": 1}}, {"choice": 1, "payment": {"titanium": 4}}, {"choice": 1, "payment": {"titanium": -1}},
+                  {"choice": 1, "payment": {"steel": 1}}, {"choice": 0, "payment": {}}, {"choice": 7}, {"payment": {"titanium": 2}}):
+        try:
+            g.act({"type": "card", "name": "Directed Impactors", **wrong})
+            raise AssertionError(wrong)
+        except ValueError:
+            assert json.dumps([p.res, sorted(p.used), p.actions_done]) == before
+    g.act({"type": "card", "name": "Directed Impactors", "choice": 1, "payment": {"titanium": 2}})
+    assert (p.res["megacredits"], p.res["titanium"], p.resources["Directed Impactors"]) == (2, 1, 1) and g.wanted is None and g.chosen is None
+    # Assez de M€ : ils passent d'abord, mais le métal reste proposé ; les deux options sont là
+    g, p, action = fresh(["Directed Impactors"], megacredits=20, titanium=3)
+    p.resources["Directed Impactors"] = 1
+    ways = action("Directed Impactors")["ways"]
+    assert [w["choice"] for w in ways] == [0, 1] and ways[1]["auto"] == {"titanium": 0} and not ways[0]["usable"]
+    start = g.temperature
+    g.act({"type": "card", "name": "Directed Impactors", "choice": 0, "payment": {}})
+    assert g.temperature == start + 2 and p.res["megacredits"] == 20, (start, g.temperature, p.res)
+    g, p, action = fresh(["Water Import From Europa"], megacredits=75, titanium=1)
+    assert action("Water Import From Europa")["ways"][0]["auto"] == {"titanium": 0}
+    g.act({"type": "card", "name": "Water Import From Europa", "payment": {"titanium": 0}})
+    assert p.res["titanium"] == 1 and p.res["megacredits"] == 63
+    # Sans métal, pas de fenêtre inutile
+    g, p, action = fresh(["Directed Impactors", "Electro Catapult"], megacredits=20, plants=1, steel=1)
+    assert action("Directed Impactors")["ways"] == [] and action("Electro Catapult")["ways"] == []
+    # Electro Catapult : deux boutons différents
+    g.act({"type": "card", "name": "Electro Catapult"})
+    assert [o["label"] for o in g.pending().options] == ["1 plante → Gagnez 7 M€", "1 acier → Gagnez 7 M€"]
+    # St. Joseph : acier ; Helion : chaleur, annoncée partout
+    g, p, action = fresh(["St. Joseph of Cupertino Mission"], megacredits=4, steel=2)
+    next(c for c in g.cells.values() if c["kind"] == "land" and not c["tile"]).update(tile="city", owner=p.index)
+    assert action("St. Joseph of Cupertino Mission")["ways"][0]["auto"] == {"steel": 1}
+    g.act({"type": "card", "name": "St. Joseph of Cupertino Mission", "payment": {"steel": 2}})
+    assert (p.res["megacredits"], p.res["steel"]) == (3, 0)
+    helion = next(c for c in load("corporations") if c["name"] == "Helion")
+    g, p, action = fresh(["Search For Life"], heat=30, megacredits=6)
+    p.played.append(helion)
+    acts = {(a["type"], a.get("key")): a for a in view.state(g)["actions"]}
+    assert acts["standard", "power"]["heat"] == 5 and acts["standard", "asteroid"]["heat"] == 8 and acts["heat", None]["heat"] == 0
+    assert action("Search For Life")["ways"] == []
+    p.res["megacredits"] = 0
+    assert action("Search For Life")["ways"][0]["auto"] == {"heat": 1}
+    g.act({"type": "card", "name": "Search For Life", "payment": {"heat": 1}})
+    assert p.res["heat"] == 29
+    g.ask(p, "Acheter cette carte pour 3 M€ ?", [{"card": cards["Birds"]}], lambda sel: None, 0, 1, kind="cards")
+    assert view.heat_price(g, g.pending()) == {"each": False, "cost": 3}
+    # Chaque façon annoncée est payable, et l'action part comme annoncé
+    for c in cards.values():
+        if "action" not in c and c["name"] not in special.PRICES:
+            continue
+        for money in (0, 3, 40):
+            g, p, action = fresh([c["name"]], megacredits=money, steel=9, titanium=9, energy=3)
+            p.resources[c["name"]] = 0
+            a = next((a for a in view.state(g)["actions"] if a.get("name") == c["name"]), None)
+            for w in (a or {}).get("ways", []):
+                s = deepcopy(g)
+                q = s.players[p.index]
+                s.act({"type": "card", "name": c["name"], "payment": w["auto"], **({} if w["choice"] is None else {"choice": w["choice"]})})
+                paid = money - q.res["megacredits"]
+                assert paid <= max(0, w["cost"] - sum(n * w["rates"][r][1] for r, n in w["auto"].items())), c["name"]
+
+
 def forecasts():
     """Effets variables : la valeur annoncée est celle que donne le moteur quand on joue la carte."""
     from forecast import forecast, varies
@@ -856,6 +941,7 @@ if __name__ == "__main__":
     prelude2_rules()
     hidden_scores()
     shown_on_cards()
+    payments()
     forecasts()
     test_mode()
     new_maps()

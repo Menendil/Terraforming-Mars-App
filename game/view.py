@@ -1,6 +1,7 @@
 """Ce que l'interface reçoit, et le rejeu d'une sauvegarde."""
 from contextlib import contextmanager
 
+import re
 import ai
 import texts
 from automa import LEVELS
@@ -107,6 +108,31 @@ def answer(game, picks, then=None, seat=None):
     for m in moves:
         game.answer(m, seat)
     return [["answer", m if seat is None else [m, seat]] for m in moves]
+
+
+def ways(g, p, card):
+    """Pour une action bleue payable autrement qu'en M€ : ses options et leurs moyens de paiement. Vide sinon."""
+    out, money = [], p.res["megacredits"]
+    for choice, label, cost, steel, titanium in g.ways(p, card):
+        short, auto, rates = max(0, cost - money), {}, {}
+        for r, ok in (("steel", steel), ("titanium", titanium), ("heat", p.has("Helion") and cost)):
+            if ok and p.res[r]:
+                value = g.values(p).get(r, 1)
+                rates[r] = [FR[r].capitalize(), value, p.res[r]]
+                auto[r] = min(p.res[r], -(-short // value))  # les M€ d'abord, le reste seulement s'il en manque
+                short = max(0, short - auto[r] * value)
+        if set(rates) == {"heat"} and not auto["heat"]:
+            rates = {}
+        out.append({"choice": choice, "label": label, "cost": cost, "auto": auto, "rates": rates, "usable": list(rates)})
+    return out if any(w["usable"] for w in out) else []
+
+
+def heat_price(g, d):
+    """Helion paie en chaleur ce qui manque en M€ : prix annoncé dans la question, pour demander confirmation."""
+    p, price = d.player, re.search(r"(\d+) M€", d.title)
+    if g.stage == "setup" or not p.has("Helion") or not price or not re.search(r"achete|payer|jouer ce prélude", d.title, re.I):
+        return None
+    return {"each": "chacune" in d.title, "cost": int(price[1])}
 
 
 def card_view(g, card, p=None, once=True):
@@ -223,7 +249,7 @@ def state(g, seat=None):
         source = next((c for c in d.player.played if d.kind == "choice" and d.title.split(" : ")[0] == c["name"]), None)
         decision = {"player": d.player.index, "title": d.title, "kind": d.kind,
                     "source": source and card_view(g, source, d.player),
-                    "min": d.min, "max": d.max, "options": options,
+                    "min": d.min, "max": d.max, "options": options, "price": heat_price(g, d),
                     "then": None if following is None else {
                         "min": following.min, "max": following.max,
                         "options": [{"card": card_view(g, o["card"], d.player)} for o in following.options]},
@@ -243,6 +269,10 @@ def state(g, seat=None):
             for k, (value, n) in g.substitutes(viewer, card).items():
                 a["rates"][k] = [FR[k].capitalize() if k in FR else f"Ressources de {k}", value, n]
             a["usable"] = [k for k, r in a["rates"].items() if r[2] > 0]
+        elif a["type"] == "card":
+            a["ways"] = ways(g, viewer, next(c for c in viewer.played if c["name"] == a["name"]))
+        elif viewer.has("Helion"):
+            a["heat"] = max(0, (g.due(viewer, a) or 0) - viewer.res["megacredits"])
     players, shown = [], getattr(g, "show_scores", "all")
     for p in g.players:
         players.append({

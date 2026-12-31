@@ -80,7 +80,7 @@ def run(seed, phones, saves):
         else:
             acts = [a for a in s["actions"] if a["type"] not in ("pass", "end") and a.get("key") != "sell"]
             a = rng.choice(acts) if acts and rng.random() < .9 else rng.choice(s["actions"])
-            a = {k: v for k, v in a.items() if k not in ("auto", "usable", "rates")}
+            a = {k: v for k, v in a.items() if k not in ("auto", "usable", "rates", "ways", "heat")}
             say(conn, type="req", path="act", body=dict(where, action=a))
         if not checked and step == 60:  # sauvegarde, rechargement, reconnexion
             checked = True

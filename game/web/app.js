@@ -56,13 +56,21 @@ function confirmBox(title, text = "", ok = "Confirmer", no = "Annuler", icon = "
 }
 const alertBox = text => confirmBox(text, "", "OK", "", "ℹ️");
 
-const act = async ({auto, usable, rates, ...action}) => {
+const act = async ({auto, usable, rates, ways, heat, ...action}) => {
+  if (ways?.length && action.payment === undefined && action.choice === undefined) return chooseWay({...action, ways});
+  if (heat && !await heatBox(heat)) return;
   // Passer et finir son tour sont définitifs : on demande confirmation.
   if (action.type === "pass" && !await confirmBox("Passer pour cette génération ?", "Vous ne jouerez plus avant la génération suivante.", "Passer", "Continuer à jouer", "⏭️")) return;
   if (action.type === "end" && !await confirmBox("Finir votre tour ?", "La main passe au joueur suivant.", "Finir mon tour", "Annuler", "✋")) return;
   return api("act", {action});
 };
-const answer = p => {
+const heatBox = n => confirmBox("Payer en partie avec votre chaleur ?", `Il vous manque des M€ : ${n} chaleur seront dépensées (1 M€ chacune).`, "Payer", "Annuler", ICON.heat || "🔥");
+const answer = async p => {
+  const price = S.decision.price, yes = p.length && !/^(Non|Terminer)/.test(S.decision.options[p[0]]?.label || "");
+  if (price && yes) {
+    const short = price.cost * (price.each ? p.length : 1) - S.players[S.decision.player].res.megacredits;
+    if (short > 0 && !await heatBox(short)) return;
+  }
   for (const i of p) if (S.decision.options[i]?.card) chosenCards.add(S.decision.options[i].card.name);   // choisie, donc pas « piochée »
   return api("answer", {picks: p});
 };
@@ -1253,22 +1261,45 @@ let pay = null;
 function playCard(a) {
   const action = S.actions[a];
   if (!action.usable.length) return act(action);
-  pay = {a, amounts: Object.fromEntries(action.usable.map(r => [r, action.auto[r] || 0]))};
+  const card = S.hand[action.index];
+  openPay({...action, title: card.name, price: card.price, body: deal(card), go: "Jouer", run: payment => act({...action, payment})});
+}
+function openPay(p) {
+  pay = {...p, amounts: Object.fromEntries(p.usable.map(r => [r, p.auto[r] || 0]))};
   payWindow();
 }
+/* Action bleue payable en acier, titane ou chaleur : l'option s'il y en a plusieurs, puis le paiement. */
+let wayAction = null;
+function chooseWay(action) {
+  wayAction = action;
+  if (action.ways.length === 1) return takeWay(0);
+  $("#overlay").innerHTML = `<div class="modal"><h2>${esc(action.name)} : choisissez</h2><div class="opts">${action.ways.map((w, i) => `<button onclick="takeWay(${i})">${esc(w.label)}</button>`).join("")}</div><button onclick="renderOverlay()">Annuler</button></div>`;
+}
+function takeWay(i) {
+  const {ways, ...action} = wayAction, w = ways[i];
+  if (w.choice !== null) action.choice = w.choice;
+  if (!w.usable.length) return act({...action, payment: {}});
+  openPay({...w, title: action.name, price: w.cost, body: w.label === action.name ? "" : `<p>${esc(w.label)}</p>`, go: "Utiliser", run: payment => act({...action, payment})});
+}
+/* « 2 M€ + 1 titane », et ce qui est perdu quand le métal vaut plus que le prix. */
+function paySummary(left, over) {
+  const parts = [...(left ? [`${left} M€`] : []), ...pay.usable.filter(r => pay.amounts[r]).map(r => `${pay.amounts[r]} ${esc(pay.rates[r][0].toLowerCase())}`)];
+  return `<p class="paysum">Vous dépensez : <b>${parts.join(" + ") || "rien"}</b></p>${over > 0 ? `<p class="paylost">⚠️ ${over} M€ de valeur perdus : le jeu ne rend pas la monnaie.</p>` : ""}`;
+}
 function payWindow() {
-  const action = S.actions[pay.a], card = S.hand[action.index], me = S.players[S.viewer];
-  let left = card.price;
+  const action = pay, me = S.players[S.viewer];
+  let left = pay.price;
   for (const [r, n] of Object.entries(pay.amounts)) left -= n * action.rates[r][1];
+  const over = -left;
   left = Math.max(0, left);
   const rows = action.usable.map((r, i) => `<div class="step">${(RES[r]?.[1] || ICON.resource).replace("<svg ", '<svg width="22" height="22" ')} ${esc(action.rates[r][0])} (${action.rates[r][1]} M€)
     <button onclick="bump(${i},-1)">−</button><b>${pay.amounts[r]}</b><button onclick="bump(${i},1)">+</button></div>`).join("");
-  $("#overlay").innerHTML = `<div class="modal"><h2>${esc(card.name)} : ${card.price} M€</h2>${deal(card)}${rows}<p>Reste à payer en M€ : <b>${left}</b> (vous avez ${me.res.megacredits})</p>
-  <button class="primary" ${left > me.res.megacredits ? "disabled" : ""} onclick="act({...S.actions[pay.a], payment: pay.amounts})">Jouer</button> <button onclick="renderOverlay()">Annuler</button></div>`;
+  $("#overlay").innerHTML = `<div class="modal"><h2>${esc(pay.title)} : ${pay.price} M€</h2>${pay.body}${rows}<p>Reste à payer en M€ : <b>${left}</b> (vous avez ${me.res.megacredits})</p>${paySummary(left, over)}
+  <button class="primary" ${left > me.res.megacredits ? "disabled" : ""} onclick="pay.run(pay.amounts)">${pay.go}</button> <button onclick="renderOverlay()">Annuler</button></div>`;
 }
 function bump(i, n) {
-  const action = S.actions[pay.a], r = action.usable[i];
-  pay.amounts[r] = Math.max(0, Math.min(action.rates[r][2], pay.amounts[r] + n));
+  const r = pay.usable[i];
+  pay.amounts[r] = Math.max(0, Math.min(pay.rates[r][2], pay.amounts[r] + n));
   payWindow();
 }
 

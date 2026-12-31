@@ -100,23 +100,28 @@ def behavior_text(b):
     return ". ".join(out)
 
 
-def action_text(card):
-    a = card["action"]
+def choice_text(a):
+    """Un effet avec ce qu'il fait dépenser : « 1 plante → Gagnez 7 M€ »."""
+    if "or" in a:
+        return " OU ".join(choice_text(x) for x in a["or"]["behaviors"])
+    cost = a.get("spend", {})
+    spend = " + ".join(f"{n} {('ressources' if n != 1 else 'ressource') + ' de cette carte' if r == 'resourcesHere' else 'plante' if (r, n) == ('plants', 1) else FR[r]}"
+                       for r, n in cost.items() if r in FR or r == "resourcesHere")
+    metal = [FR[r] for r, key in (("steel", "canUseSteel"), ("titanium", "canUseTitanium")) if cost.get(key)]
+    if metal:
+        spend += f" ({' et '.join(metal)} accepté{'s' * (len(metal) > 1)})"
+    own = cost.get("resourceFromAnyCard")
+    if own:
+        spend = f"retirez {own.get('count', 1)} {TYPES[own['type'].lower()]} de vos cartes"
+    rest = {k: v for k, v in a.items() if k not in ("spend", "removeResourcesFromAnyCard", "title")}
+    r = a.get("removeResourcesFromAnyCard")
+    if r:
+        spend = f"retirez 1 {TYPES[r['type'].lower()]} d'une carte"
+    return (f"{spend} → " if spend else "") + behavior_text(rest)
 
-    def one(a):
-        if "or" in a:
-            return " OU ".join(one(x) for x in a["or"]["behaviors"])
-        spend = " + ".join(f"{n} {'ressource(s) d’ici' if r == 'resourcesHere' else FR[r]}"
-                           for r, n in a.get("spend", {}).items() if r in FR or r == "resourcesHere")
-        own = a.get("spend", {}).get("resourceFromAnyCard")
-        if own:
-            spend = f"retirez {own.get('count', 1)} {TYPES[own['type'].lower()]} de vos cartes"
-        rest = {k: v for k, v in a.items() if k not in ("spend", "removeResourcesFromAnyCard", "title")}
-        r = a.get("removeResourcesFromAnyCard")
-        if r:
-            spend = f"retirez 1 {TYPES[r['type'].lower()]} d'une carte"
-        return (f"{spend} → " if spend else "") + behavior_text(rest)
-    return "Action : " + one(a)
+
+def action_text(card):
+    return "Action : " + choice_text(card["action"])
 
 
 def requirement_text(card):

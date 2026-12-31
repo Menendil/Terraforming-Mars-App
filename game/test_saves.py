@@ -50,7 +50,7 @@ def move(s, rng):
     if d:
         return "answer", {"picks": pick(d)}
     action = rng.choice(s["actions"])  # certains champs ne servent qu'à l'écran
-    return "act", {"action": {k: v for k, v in action.items() if k not in ("auto", "usable", "rates")}}
+    return "act", {"action": {k: v for k, v in action.items() if k not in ("auto", "usable", "rates", "ways", "heat")}}
 
 
 def facts(g):
