@@ -74,7 +74,7 @@ def extension_cards(ext, rules=7, prelude=True, solo=False):
     cards : cartes jouables sans la mécanique de l'extension ; rules : la mécanique et les cartes qui s'en servent."""
     active = {m for m in MECHANICS if ext.get(m) in ("rules", "both")}
     out = []
-    for c in load("extensions") + [c for c in load("inedites") if c["type"] not in ("corporation", "prelude")]:
+    for c in load("extensions"):
         mode, needs = ext.get(c["set"], "off"), set(c.get("needs", []))
         if mode == "off" or not needs <= active:
             continue
@@ -93,8 +93,8 @@ def extension_cards(ext, rules=7, prelude=True, solo=False):
                                    or c.get("needsRivals") and solo)]
 
 
-def starters(kind, ext, rules, automa=None, solo=False):
-    """Corporations ou préludes de la boîte de base, puis ceux de Prélude 2 et les cartes inédites."""
+def starters(kind, ext, rules, automa=None):
+    """Corporations ou préludes de la boîte de base, puis ceux de Prélude 2."""
     out = load({"corporation": "corporations", "prelude": "preludes"}[kind])
     if rules < 9:  # parties commencées avant la 1.19 : Aquifer Turbines ne posait pas son océan
         for c in out:
@@ -104,8 +104,6 @@ def starters(kind, ext, rules, automa=None, solo=False):
         active = {m for m in MECHANICS if rules > 3 and ext.get(m) in ("rules", "both")}
         out += [c for c in load("prelude2") if c["type"] == kind and set(c.get("needs", [])) <= active
                 and not (automa and c["name"] == "Recession")]
-    if ext.get("inedites") == "cards":
-        out += [c for c in load("inedites") if c["type"] == kind and not (c.get("needsRivals") and solo)]
     return out
 
 
@@ -260,11 +258,11 @@ class Game:
         cards = [c for c in cards if c["name"] not in replaced] + extra
         self.deck = self.rng.sample(cards, len(cards))
         self.discard = []
-        corps = [c for c in starters("corporation", ext, rules, automa, self.solo) if c["name"] not in banned]
+        corps = [c for c in starters("corporation", ext, rules, automa) if c["name"] not in banned]
         if not prelude:
             corps = [c for c in corps if c["set"] != "prelude"]
         self.corp_deck = self.rng.sample(corps, len(corps))
-        preludes = [c for c in starters("prelude", ext, rules, automa, self.solo) if c["name"] not in banned]
+        preludes = [c for c in starters("prelude", ext, rules, automa) if c["name"] not in banned]
         n = len(self.players)
         for have, need, what in ((len(corps), 2 * n, "corporations"), (len(cards), 20 * n, "cartes"),
                                  (len(preludes), 4 * n if prelude else 0, "préludes")):
@@ -1650,14 +1648,12 @@ class Game:
         self.note(f"{p.name} revendique le jalon {self.milestones[i]['name']}", p, "milestone")
         self.pay(p, self.milestone_cost(p))
         self.claimed[i] = p.index
-        extensions().on_goal(self, p)
 
     def fund_award(self, p, i, free=False):
         self.note(f"{p.name} finance la récompense {self.awards[i]['name']}", p, "award")
         if not free:
             self.pay(p, self.award_cost(p))
         self.funded[i] = p.index
-        extensions().on_goal(self, p)
 
     # --------------------------------------------------------------- tour de jeu
     def due(self, p, action):
@@ -1717,7 +1713,6 @@ class Game:
         if kind == "pass":
             p.passed = True
             self.note(f"{p.name} passe", p, "pass")
-            extensions().on_pass(self, p)
             self.next_turn()
         elif kind == "end":
             self.next_turn()
@@ -1821,7 +1816,6 @@ class Game:
             p.res["megacredits"] = max(0, p.res["megacredits"] + p.prod["megacredits"] + p.tr)
             for r in RES[1:]:
                 p.res[r] += p.prod[r]
-            extensions().on_production(self, p)
             p.passed, p.actions_done, p.tr_raised, p.tr_blocked = False, 0, False, False
             p.used, p.attackers = set(), set()
         self.plants_removed = False
@@ -2043,7 +2037,25 @@ class Game:
         if self.automa:
             self.active = self.humans[0].index  # l'écran reste celui du joueur
         self.record("Fin")
-        self.note("Fin de la partie", kind="end")
+        self.note(f"Fin de la partie : {self.result()}", kind="end")
+
+    def result(self):
+        """Qui a gagné, en une phrase."""
+        if self.automa:
+            mine, bot = self.score(self.players[0])["total"], self.score(self.automa)["total"]
+            if self.lost:
+                return "Mars n'est pas prête à temps, MarsBot gagne."
+            return f"{self.players[0].name} bat MarsBot, {mine} à {bot} !" if mine > bot else \
+                f"égalité à {mine} points, MarsBot l'emporte." if mine == bot else f"MarsBot gagne, {bot} à {mine}."
+        if self.solo:
+            return "Mars est terraformée, gagné !" if self.terraformed() else "Mars n'est pas terraformée, perdu."
+        marks = [(self.score(p)["total"], p.res["megacredits"]) for p in self.players]
+        best = max(marks)
+        first = [p.name for p, m in zip(self.players, marks) if m == best]
+        if len(first) > 1:
+            return f"égalité entre {', '.join(first[:-1])} et {first[-1]}, {best[0]} points."
+        tied = sum(m[0] == best[0] for m in marks) > 1
+        return f"victoire de {first[0]}, {best[0]} points" + (" (départage aux M€)." if tied else ".")
 
     # -------------------------------------------------------------------- score
     def card_points(self, p, card):
@@ -2073,6 +2085,28 @@ class Game:
             return self.cities() // v.get("per", 1)
         return 0
 
+    def award_points(self, i):
+        """Pour chaque joueur, sa valeur dans une récompense et ses points : 5 au premier, 2 au second dès 3 joueurs."""
+        values = [self.measure(q, self.awards[i]["counter"]) for q in self.players]
+        best, second = max(values), sorted(values)[-2] if len(values) > 2 else None
+        return [(v, 5 if v == best else 2 if v == second and values.count(best) == 1 else 0) for v in values]
+
+    def score_details(self):
+        """D'où viennent les points des jalons, des récompenses et des cartes."""
+        cards = []
+        for p in self.players:
+            own = [[c["name"], self.card_points(p, c)] for c in p.played if c.get("victoryPoints") is not None]
+            if self.vermin:
+                own.append(["Vermin : -1 par ville", -self.cities(p.index)])
+            if p.bot and p.points()["Cartes"]:
+                own.append(["Cartes révélées à points positifs", p.points()["Cartes"]])
+            cards.append(sorted(own, key=lambda x: -x[1]))
+        return {"milestones": [[self.milestones[i]["name"], owner] for i, owner in self.claimed.items()],
+                "awards": [{"name": self.awards[i]["name"], "by": by, "rows": sorted(
+                    ([k, v, pts] for k, (v, pts) in enumerate(self.award_points(i))), key=lambda x: -x[1])}
+                    for i, by in self.funded.items()],
+                "cards": cards}
+
     def score(self, p):
         parts = {"NT": p.tr, "Jalons": 5 * sum(w == p.index for w in self.claimed.values()),
                  "Récompenses": 0,
@@ -2088,13 +2122,7 @@ class Game:
             if c["owner"] == p.index and c["tile"] in ("city", "capital"):
                 parts["Villes"] += sum(n["tile"] == "greenery" for n in self.neighbours(c))
         for i in self.funded:
-            values = [self.measure(q, self.awards[i]["counter"]) for q in self.players]
-            best = max(values)
-            if values[p.index] == best:
-                parts["Récompenses"] += 5
-            elif len(values) > 2 and values.count(best) == 1 \
-                    and values[p.index] == sorted(values)[-2]:
-                parts["Récompenses"] += 2
+            parts["Récompenses"] += self.award_points(i)[p.index][1]
         if self.turmoil:
             parts["Politique"] = self.turmoil.points(p)
         parts["total"] = sum(parts.values())

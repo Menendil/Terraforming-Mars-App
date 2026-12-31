@@ -35,7 +35,7 @@ def run(seed, phones, saves):
     if len(conns) > 1:  # couleur déjà prise
         say("c1", True, type="req", path="color", body={"index": 0, "color": 7})
     say("local", type="req", path="new", body={"draft": seed % 2 == 0, "prelude": seed % 5 != 0,
-                                                "ext": EXTENSIONS[seed % 7]})
+                                                "ext": EXTENSIONS[seed % 5]})
     owner = [conns[int(s["id"][2:])] for s in host.seats]  # place -> téléphone, dans l'ordre tiré au sort
     colors = screens["local"]["colors"]
     assert host.seats[colors.index(7)]["name"] == "P0" and len(set(colors)) == len(owner) == sum(phones)

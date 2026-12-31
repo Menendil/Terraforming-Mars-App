@@ -328,14 +328,6 @@ SPECIAL = {
     "Recruitment": "Remplacez un délégué neutre, qui n'est pas chef, par un des vôtres.",
     "Red Tourism Wave": "+1 M€ par case vide à côté de vos tuiles.",
     "Vote Of No Confidence": "Remplacez le président neutre par un de vos délégués. NT +1.",
-    # Cartes inédites
-    "Bourse d'Olympe": "Action : défaussez 1 carte et gagnez la moitié de son coût en M€, arrondie en dessous, 8 au plus.",
-    "Syndicat des huit heures": "Effet : quand vous passez en premier, piochez 1 carte et gagnez 3 M€.",
-    "Dernier convoi": "Perdez 2 NT.",
-    "Caisson d'hibernation": "Placez 4 cubes ici. Effet : à chaque production, retirez 1 cube et gagnez 8 M€.",
-    "Colloque interplanétaire": "Chaque adversaire pioche 1 carte.",
-    "Sanctuaire boréal": "Action, tant qu'il fait -10 °C ou moins : +1 animal ici.",
-    "Presse d'opposition": "Effet : +5 M€ quand un adversaire prend un jalon ou finance une récompense.",
     # Promo
     "Interplanetary Trade": "Production M€ +1 par badge différent en jeu, celui-ci compris.",
     "Project Inspection": "Refaites une action de carte déjà utilisée cette génération.",

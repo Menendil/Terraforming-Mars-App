@@ -200,6 +200,12 @@ main{display:grid;grid-template-columns:290px minmax(380px,1fr) 280px;align-item
 .curves text{font-size:10px;fill:var(--muted)}.curves .on,.curves .name{fill:var(--text);font-weight:700}
 .curves .grid{stroke:#4a344266}.curves .zero{stroke:var(--muted)}.curves .cursor{stroke:#f6ece488;stroke-dasharray:3 3}
 .curves polyline{fill:none;stroke-width:2;stroke-linejoin:round}.curves circle{stroke:var(--panel);stroke-width:2}
+.details{text-align:left;margin-bottom:14px}.details h3{margin:14px 0 4px;font-size:15px}.details ul{list-style:none;margin:0;padding:0}
+.details li{display:grid;grid-template-columns:1fr auto 38px;gap:8px;align-items:center;padding:7px 2px;border-bottom:1px solid var(--line)}
+.details li.head{grid-template-columns:1fr auto;font-weight:700;border:0;padding-bottom:2px}.details li.head small,.cardpoints small{color:var(--muted);font-weight:400}
+.details li.sub{padding:4px 2px 4px 12px}.details li.see{cursor:pointer}.details li.see>span:first-child{text-decoration:underline dotted}
+.won{text-align:right;color:#ffd34d}.won.nil{color:var(--muted);font-weight:400}.won.minus{color:#ff8f7d}
+.cardpoints{border-bottom:1px solid var(--line)}.cardpoints summary{display:grid;grid-template-columns:auto 1fr 38px;gap:8px;align-items:center;padding:10px 2px;cursor:pointer}.cardpoints ul{padding-left:12px}
 .reading{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;margin:6px 0 10px}.reading>b{width:100%}
 .alldata{margin-bottom:12px}.alldata summary{cursor:pointer;color:var(--muted);padding:6px}
 

@@ -8,7 +8,7 @@ import re
 import time
 from pathlib import Path
 
-from view import PALETTE, replay
+from view import NO_HOMEMADE, PALETTE, replay
 
 RULES = 9            # version des règles de cette application (voir engine.Game)
 BIGGEST = 5_000_000  # octets : bien plus qu'une longue partie
@@ -102,6 +102,8 @@ class Saves:
             raise ValueError("Ce fichier n'est pas une sauvegarde du jeu") from None
         if newer:
             raise ValueError("Cette partie vient d'une version plus récente du jeu : mettez l'application à jour")
+        if isinstance(meta, dict) and isinstance(meta.get("ext"), dict) and meta["ext"].get("inedites", "off") != "off":
+            raise ValueError(NO_HOMEMADE)
         try:
             names, colors = meta["names"], meta.get("colors") or []
             assert 1 <= len(names) <= 5 and all(isinstance(n, str) and 0 < len(n) <= 40 for n in names)

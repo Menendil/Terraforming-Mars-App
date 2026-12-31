@@ -8,7 +8,7 @@ from copy import deepcopy
 import special
 import texts
 import view
-from engine import Game, extension_cards, load, special_actions, starters
+from engine import Game, load, special_actions
 
 
 def choose_randomly(g, rng):
@@ -20,7 +20,6 @@ def choose_randomly(g, rng):
 
 
 EXTENSIONS = ({}, {"venus": "both", "colonies": "both", "turmoil": "rules", "promo": "cards", "prelude2": "cards"},
-              {"inedites": "cards"}, {"venus": "both", "colonies": "both", "turmoil": "rules", "promo": "cards", "prelude2": "cards", "inedites": "cards"},
               {"venus": "cards", "colonies": "cards"}, {"turmoil": "rules"},
               {"colonies": "rules", "promo": "cards", "venus": "rules"})
 ALL = EXTENSIONS[1]
@@ -71,8 +70,8 @@ def every_card(players, seed):
     """Force chaque carte en jeu dans une partie bien remplie."""
     rng = random.Random(seed)
     failed = []
-    for card in load("cartes") + load("extensions") + load("preludes") + load("corporations") + load("prelude2") + load("inedites"):
-        g = Game(players, seed=seed, ext=EXTENSIONS[3])
+    for card in load("cartes") + load("extensions") + load("preludes") + load("corporations") + load("prelude2"):
+        g = Game(players, seed=seed, ext=ALL)
         while g.pending():
             choose_randomly(g, rng)
         p = g.players[g.active]
@@ -937,107 +936,61 @@ def automa_rules():
         raise AssertionError("mécanique acceptée contre MarsBot")
 
 
-def homemade_cards():
-    """Cartes inédites (1.19), et l'océan d'Aquifer Turbines dans les nouvelles parties seulement."""
-    on = {"inedites": "cards"}
-    new = {c["name"]: c for c in load("inedites")}
-    assert len(new) == 11 and not set(new) & {c["name"] for f in ("cartes", "extensions", "corporations", "preludes", "prelude2") for c in load(f)}
-
-    for ext, players, corps, preludes, projects in ((on, ["A", "B"], 2, 3, 6), (on, ["A"], 1, 3, 5), ({}, ["A", "B"], 0, 0, 0)):
-        solo = len(players) == 1
-        found = [sum(c["name"] in new for c in cards) for cards in (
-            starters("corporation", ext, 9, None, solo), starters("prelude", ext, 9, None, solo), extension_cards(ext, 9, True, solo))]
-        assert found == [corps, preludes, projects], (ext, players, found)
-
-    def fresh(played=(), players=("A", "B", "C"), **kw):
-        g = Game(list(players), seed=1, ext=on, **kw)
-        while g.pending():
-            choose_randomly(g, random.Random(1))
-        p = g.players[g.active]
-        for q in g.humans:
-            q.played, q.first_actions, q.used, q.resources, q.hand = [], [], set(), {}, []
-            q.res.update(dict.fromkeys(q.res, 0))
-            for r in q.prod:
-                q.prod[r] = 0
-            q.passed, q.tr = False, 20
-        p.played = [new[n] for n in played]
-        return g, p
-    # Bourse d'Olympe : moitié du coût, 8 M€ au plus, une fois par génération
-    g, p = fresh(["Bourse d'Olympe"])
-    act = {"type": "card", "name": "Bourse d'Olympe"}
-    assert act not in g.turn_actions()
-    for cost, won in ((41, 8), (9, 4), (0, 0)):
-        p.hand, p.used, p.res["megacredits"] = [dict(new["Raffinerie de titane"], cost=cost)], set(), 0
-        g.active, p.actions_done = p.index, 0
-        g.act(act)
-        g.answer([0])
-        assert (p.res["megacredits"], p.hand, act in g.turn_actions()) == (won, [], False), (cost, p.res)
-    # Syndicat des huit heures : seulement le premier à passer
-    for early, won in ((False, 3), (True, 0)):
-        g, p = fresh(["Syndicat des huit heures"])
-        g.players[p.index - 1].passed = early
-        g.act({"type": "pass"})
-        assert (p.res["megacredits"], len(p.hand)) == (won, bool(won))
-    # Préludes
-    g, p = fresh()
-    g.play_prelude(p, new["Dernier convoi"])
-    g.run()
-    assert (p.res["megacredits"], p.tr) == (34, 18), (p.res, p.tr, g.stage)
-    g, p = fresh()
-    g.play_prelude(p, new["Pari des pionniers"])
-    g.run()
-    assert (p.prod["megacredits"], p.prod["titanium"], p.prod["heat"], len(p.hand)) == (-4, 2, 1, 3)
-    g, p = fresh()
-    g.play_prelude(p, new["Caisson d'hibernation"])
-    g.run()
-    for left, won in ((3, 8), (2, 8), (1, 8), (0, 8), (0, 0)):
-        before = p.res["megacredits"]
-        g.production()
-        assert (p.res["megacredits"] - before, p.resources["Caisson d'hibernation"]) == (p.tr + won, left)
-    # Colloque : 2 cartes pour soi, 1 pour chaque adversaire
-    g, p = fresh()
-    p.hand, p.res["megacredits"] = [new["Colloque interplanétaire"]], 18
-    g.act({"type": "play", "index": 0})
-    assert [len(q.hand) for q in g.players if q is not p] == [1, 1] and (len(p.hand), p.tr) == (2, 22)
-    # Sanctuaire : jouable à -14 °C au plus, actif jusqu'à -10 °C
-    g, p = fresh(["Sanctuaire boréal"])
-    act = {"type": "card", "name": "Sanctuaire boréal"}
-    for t, play_it, use in ((-14, True, True), (-12, False, True), (-10, False, True), (-8, False, False)):
-        g.temperature = t
-        assert (g.requirement_ok(p, new["Sanctuaire boréal"]), act in g.turn_actions()) == (play_it, use), t
-    g.temperature = -10
-    points = g.score(p)["total"]
-    g.act(act)
-    assert p.resources["Sanctuaire boréal"] == 1 and g.score(p)["total"] == points + 1
-    # Presse d'opposition : jalon ou récompense d'un adversaire, pas les siens
-    g, p = fresh(["Presse d'opposition"])
-    q = g.players[p.index - 1]
-    q.res["megacredits"] = p.res["megacredits"] = 40
-    g.claim(q, 0)
-    g.fund_award(q, 0)
-    assert p.res["megacredits"] == 50
-    g.fund_award(p, 1)
-    assert p.res["megacredits"] == 50 - 14
-    g = Game(["A"], seed=2, ext=on, automa="normal")
-    p = g.humans[0]
-    p.played, money = [new["Presse d'opposition"]], p.res["megacredits"]
-    g.automa.strength = lambda counter: 99
-    assert g.automa.fund() and p.res["megacredits"] == money + 5
-    # Aquifer Turbines
-    turbines = next(c for c in load("preludes") if c["name"] == "Aquifer Turbines")
+def end_of_game():
+    """Aquifer Turbines (1.19), sauvegardes à cartes inédites, vainqueur et détail des points (1.20)."""
+    from engine import starters
     for rules, ocean in ((8, False), (9, True)):
-        assert ("ocean" in next(c for c in starters("prelude", {}, rules) if c["name"] == "Aquifer Turbines")["behavior"]) == ocean
-    g, p = fresh()
-    p.res["megacredits"], before = 3, g.oceans
-    g.play_prelude(p, turbines)
+        card = next(c for c in starters("prelude", {}, rules) if c["name"] == "Aquifer Turbines")
+        assert ("ocean" in card["behavior"]) == ocean
+    g = Game(["A", "B"], seed=1)
+    while g.pending():
+        choose_randomly(g, random.Random(1))
+    p, oceans, energy = g.players[g.active], g.oceans, g.players[g.active].prod["energy"]
+    p.res["megacredits"] = 3
+    g.play_prelude(p, card)
     g.run()
     while g.pending():
         choose_randomly(g, random.Random(1))
-    assert g.oceans == before + 1 and p.prod["energy"] == 2 and p.tr == 21
+    assert (g.oceans, p.prod["energy"]) == (oceans + 1, energy + 2)
+    meta = {"names": ["A", "B"], "seed": 2, "prelude": True, "draft": False, "rules": 9}
+    view.new_game(dict(meta, ext={"inedites": "off"}))
+    try:
+        view.new_game(dict(meta, ext={"inedites": "cards"}))
+        raise AssertionError("cartes retirées acceptées")
+    except ValueError as e:
+        assert "1.19" in str(e)
+
+    def won(marks):
+        g = Game(["Ann", "Bob", "Cid"][:len(marks)], seed=1)
+        for q, (tr, money) in zip(g.players, marks):
+            q.tr, q.res["megacredits"], q.played = tr, money, []
+        return g.result()
+    assert won([(30, 1), (40, 0), (20, 9)]) == "victoire de Bob, 40 points."
+    assert won([(40, 1), (40, 5)]) == "victoire de Bob, 40 points (départage aux M€)."
+    assert won([(40, 5), (40, 5), (39, 9)]) == "égalité entre Ann et Bob, 40 points."
+    # Récompenses : 5 et 2 points, pas de second à deux joueurs ni après une égalité en tête
+    for values, points in (((9, 5, 5), (5, 2, 2)), ((9, 9, 5), (5, 5, 0)), ((9, 5), (5, 0)), ((0, 0, 0), (5, 5, 5))):
+        g = Game(list("ABC"[:len(values)]), seed=1)
+        g.measure = lambda q, counter: values[q.index]
+        assert [n for _, n in g.award_points(0)] == list(points)
+
+
+def check_details(g):
+    """Le détail affiché retombe sur les totaux."""
+    d = g.score_details()
+    for p in g.players:
+        s = g.score(p)
+        assert s["Jalons"] == 5 * sum(owner == p.index for _, owner in d["milestones"])
+        assert s["Récompenses"] == sum(n for a in d["awards"] for i, _, n in a["rows"] if i == p.index)
+        assert s["Cartes"] == sum(n for _, n in d["cards"][p.index]), (p.name, s, d["cards"][p.index])
+    best = max(g.score(p)["total"] for p in g.players)
+    if len(g.players) > 1 and not g.lost and not g.automa:
+        assert any(p.name in g.result() and g.score(p)["total"] == best for p in g.players)
+    assert g.result() in g.log[-1]["t"]
 
 
 if __name__ == "__main__":
-    homemade_cards()
+    end_of_game()
     automa_rules()
     prelude2_rules()
     hidden_scores()
@@ -1059,21 +1012,21 @@ if __name__ == "__main__":
     for seed in range(n):
         g = random_game(seed, list("ABCDE"[:1 + seed % 5]), prelude=seed % 5 != 0, draft=seed % 3 == 0,
                         map=MAPS[seed % 7],
-                        goals="random" if seed % 4 == 1 else "map", ext=EXTENSIONS[seed % 11 % 7])
+                        goals="random" if seed % 4 == 1 else "map", ext=EXTENSIONS[seed % 11 % 5])
+        check_details(g)
         for p in g.players:
-            g.score(p)
             played |= {c["name"] for c in p.played}
     wins = 0
     for seed in range(n):
         g = random_game(seed, ["A"], prelude=seed % 5 != 0, map=MAPS[seed % 6],
                         goals="random" if seed % 4 == 1 else "map", automa=("easy", "normal", "hard", "brutal")[seed % 4],
-                        ext=({}, {"venus": "cards", "colonies": "cards", "promo": "cards", "prelude2": "cards", "inedites": "cards"})[seed % 2])
+                        ext=({}, {"venus": "cards", "colonies": "cards", "promo": "cards", "prelude2": "cards"})[seed % 2])
+        check_details(g)
         wins += not g.lost and g.score(g.humans[0])["total"] > g.score(g.automa)["total"]
     print(f"{n} parties contre MarsBot terminées, {wins} gagnées en jouant au hasard")
     if n >= 100:
         every = {c["name"] for c in load("extensions")}
         extra = {c["name"] for c in load("prelude2")}
-        assert {c["name"] for c in load("inedites")} <= played
         assert len(extra & played) > .8 * len(extra), sorted(extra - played)
         assert len(every & played) > .8 * len(every), sorted(every - played)
     print(f"{n} parties aléatoires terminées, {len(played)} cartes différentes jouées")

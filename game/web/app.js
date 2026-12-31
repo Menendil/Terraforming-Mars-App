@@ -307,13 +307,6 @@ const SPECIAL_ICONS = {
   "High Circles": () => item(ICON.card + "<small>à parti</small>"),
   "Terraforming Deal": () => ON(ICON.tr, R_("megacredits", 2)),
   "World Government Advisor": () => ACT("", OR_(item(ICON.temperature), item(ICON.oxygen), item(ICON.ocean))),
-  "Bourse d'Olympe": () => ACT(item(ICON.card), item(resIcon("megacredits", "½") + "<small>de son coût, 8 max</small>")),
-  "Syndicat des huit heures": () => ON("<small>1er à passer</small>", item(ICON.card) + R_("megacredits", 3)),
-  "Dernier convoi": () => item("<b>−2</b>" + ICON.tr),
-  "Caisson d'hibernation": () => ON("<small>4 productions</small>", R_("megacredits", 8)),
-  "Colloque interplanétaire": () => item("<b>+</b>" + ANY(ICON.card)),
-  "Sanctuaire boréal": () => ACT(`<small>−10 °C ou moins</small>`, plus(ICON.animal)),
-  "Presse d'opposition": () => ON(ANY("🏆 🥇"), R_("megacredits", 5)),
   "Indentured Workers": () => item(ICON.card + "<b>:</b><b>−</b>" + resIcon("megacredits", 8)),
   "Eccentric Sponsor": () => item(ICON.card + "<b>:</b><b>−</b>" + resIcon("megacredits", 25)),
 };
@@ -686,6 +679,7 @@ function celebrate(prev) {
 /* ---------- carte de Mars, jalons et récompenses ---------- */
 let setup = {map: "Tharsis", goals: "map", milestones: [], awards: [], ext: {}, automa: "", scores: true, ais: 0, aiLevel: "normal", test: false}, goalData = null, extData = null, picking = null;
 try { Object.assign(setup, JSON.parse(memory.get("setup") || "{}")); } catch { /* réglage illisible : valeurs par défaut */ }
+delete setup.ext.inedites;   // cartes de la 1.19, retirées
 const BOT_LEVELS = [["", "Personne : solo classique"], ["easy", "MarsBot, facile"], ["normal", "MarsBot, normal"], ["hard", "MarsBot, difficile"], ["brutal", "MarsBot, brutal"]];
 const BOT_TEXT = {"": "Terraformez Mars avant la dernière génération.", easy: "Il avance moins vite et vaut 5 de moins dans chaque récompense.",
   normal: "Un adversaire automatique : faites mieux que son score.", hard: "Ses cartes lui rapportent des points et il vise plus tôt les jalons.", brutal: "Comme difficile, avec une carte de plus à chaque génération."};
@@ -728,7 +722,7 @@ function setupHTML() {
   ${setup.goals === "custom" ? `<button class="goalbutton" onclick="openGoals()">${goalCount()}</button>` : preview}`;
 }
 /* ---------- extensions : cartes compatibles, mécanique, ou les deux ---------- */
-const EXT = {venus: "Vénus", colonies: "Colonies", turmoil: "Turmoil", promo: "Cartes promo", prelude2: "Prélude 2", inedites: "Cartes inédites"};
+const EXT = {venus: "Vénus", colonies: "Colonies", turmoil: "Turmoil", promo: "Cartes promo", prelude2: "Prélude 2"};
 function extensionsHTML(option) {
   if (!extData) return "";
   const ext = extNow(), bot = withBot(), has = k => ["rules", "both"].includes(ext[k]);
@@ -744,8 +738,6 @@ function extensionsHTML(option) {
     `<label class="pickrow">${ICON.card}<span>${EXT.prelude2}</span><select onchange="setExt('prelude2', this.value)">${option("off", "Sans", setup.ext.prelude2 || "off")}${option("cards", "Avec", setup.ext.prelude2)}</select></label>`);
   const more = extData.prelude2.starters, preludes = ["venus", "colonies", "turmoil"].reduce((n, k) => n + (has(k) ? more["preludes+" + k] : 0), more.preludes) - (bot ? 1 : 0);
   if (setup.ext.prelude2 === "cards") rows.push(`<small class="hint">Prélude 2 ajoute ${more.corporations} corporations, ${preludes} préludes (si la partie en utilise) et ${p2} carte(s) projet${p2 || bot ? "" : ". La mécanique de Vénus, de Colonies ou de Turmoil en ajoute d'autres"}.</small>`);
-  rows.push(`<label class="pickrow">${ICON.card}<span>${EXT.inedites}</span><select onchange="setExt('inedites', this.value)">${option("off", "Sans", setup.ext.inedites || "off")}${option("cards", "Avec", setup.ext.inedites)}</select></label>`);
-  if (setup.ext.inedites === "cards") rows.push(`<small class="hint">11 cartes maison : 2 corporations, 3 préludes et 6 projets. Leur équilibre est calculé, pas encore éprouvé en partie. Deux d'entre elles demandent un adversaire : elles sont retirées en solo.</small>`);
   const hints = bot ? ["MarsBot ne connaît pas encore les règles de Vénus, de Colonies et de Turmoil : seules leurs cartes compatibles sont proposées."] : [];
   return `<div class="exts"><b>Extensions</b><small>Cartes compatibles : elles n'utilisent ni les badges ni les règles de l'extension.</small>${rows.join("")}${hints.map(h => `<small class="hint">${h}</small>`).join("")}</div>`;
 }
@@ -1078,7 +1070,7 @@ function render() {
   <span class="seas" title="Océans posés">${ICON.ocean}<b>${S.oceans}/${S.limits.oceans[1]}</b></span>
   <span class="autosave">${window.MOBILE ? "" : autosaveText()}</span><button onclick="saveWindow()">💾 Sauvegarder</button><button onclick="loadWindow()">📂 Sauvegardes</button><button onclick="newGameScreen(true)">Nouvelle partie</button></header>
   ${d && d.kind === "space" ? `<div class="banner">${esc(me.name)} — ${esc(d.title)} : cliquez une case entourée.</div>` : ""}
-  ${peek && d ? `<div class="banner">Choix en attente <button onclick="peek=false;renderOverlay()">Revenir au choix</button></div>` : ""}
+  ${peek && S.over ? `<div class="banner">${esc(endTitle())} <button onclick="peek=false;render()">Revenir au score</button></div>` : ""}${peek && d ? `<div class="banner">Choix en attente <button onclick="peek=false;renderOverlay()">Revenir au choix</button></div>` : ""}
   <main><div class="col" id="side">${S.players.map(playerHTML).join("")}${actionPanel()}</div>
   <div class="col"><div class="panel p-board"><small class="mapname">Carte : ${esc(S.map)}</small>${boardSVG()}<div>${colonies ? "Hors de Mars : " + colonies : ""}</div></div>
   ${turmoilHTML()}${coloniesHTML()}
@@ -1114,6 +1106,24 @@ function resultTable() {
   return `<table class="stats"><thead><tr><th></th>${S.players.map((p, i) => `<th>${who(i)}<small>${esc(p.corp || "")}</small></th>`).join("")}</tr></thead>
     <tbody>${parts().map(k => row(k, k)).join("")}${row("Total", "total", "total")}</tbody></table>`;
 }
+const endTitle = () => S.result ? S.result[0].toUpperCase() + S.result.slice(1) : "Partie terminée";
+/* D'où viennent les points des jalons, des récompenses et des cartes. */
+function detailsHTML() {
+  const d = S.details;
+  if (!d) return "";
+  const pts = n => `<b class="won ${n < 0 ? "minus" : n ? "" : "nil"}">${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}</b>`;
+  const goals = d.milestones.map(([name, i]) => `<li><span>${esc(name)}</span><span>${who(i)}</span>${pts(5)}</li>`).join("");
+  const awards = d.awards.map(a => `<li class="head"><span>${esc(a.name)}</span><small>financée par ${esc(S.players[a.by].name)}</small></li>${a.rows.map(([i, v, n]) => `<li class="sub"><span>${who(i)}</span><span>${v}</span>${pts(n)}</li>`).join("")}`).join("");
+  const cards = S.players.map((p, i) => {
+    const list = d.cards[i];
+    return `<details class="cardpoints"><summary><span>${who(i)}</span><small>${list.length} carte${list.length > 1 ? "s" : ""} à points</small>${pts(p.score.Cartes)}</summary><ul>${list.map(([name, n]) => {
+      const c = p.played.find(x => x.name === name);
+      return `<li ${c ? `class="see" onclick="zoom(${zoomed.push(c) - 1})"` : ""}><span>${esc(name)}</span><span>${c?.resources ? `${c.resources} ${ICON[String(c.resourceType).toLowerCase()] || (c.resourceType === "Microbe" ? tagIcon("microbe") : ICON.resource)}` : ""}</span>${pts(n)}</li>`;
+    }).join("") || "<li><span>Aucune</span></li>"}</ul></details>`;
+  }).join("");
+  const solo = S.solo;
+  return `<div class="details">${solo ? "" : `<h3>🏆 Jalons</h3><ul>${goals || "<li><span>Aucun jalon revendiqué</span></li>"}</ul><h3>🥇 Récompenses</h3><ul>${awards || "<li><span>Aucune récompense financée</span></li>"}</ul>`}<h3>🃏 Cartes</h3>${cards}</div>`;
+}
 /* Une courbe par joueur ; toucher une génération affiche ses valeurs sous le graphique. */
 function curves(value) {
   const stats = S.stats, n = stats.length, series = S.players.map((_, i) => stats.map(s => value(s.players[i])));
@@ -1143,11 +1153,14 @@ function curves(value) {
 function endStats() {
   const tabs = [["result", "Résultat"], ["points", "Points"], ["prod", "Productions"]];
   const chips = (list, key, current) => `<div class="tabs small">${list.map(([k, l]) => `<button class="${k === current ? "on" : ""}" onclick="endSet('${key}','${k}')">${l}</button>`).join("")}</div>`;
-  let body = resultTable();
+  let body = resultTable() + detailsHTML();
   if (endTab === "points") body = chips([["total", "Total"], ...parts().map(k => [k, k])], "part", endPart) + curves(p => p.score[endPart] ?? 0);
   if (endTab === "prod") body = chips(Object.entries(RES).map(([k, [name, icon]]) => [k, icon + name]), "res", endRes) + curves(p => p.prod[endRes]) + (S.players.some(p => p.bot) ? "<p><small>MarsBot ne produit rien : sa courbe montre la position de la piste correspondante.</small></p>" : "");
   return `<div class="tabs">${tabs.map(([k, l]) => `<button class="${k === endTab ? "on" : ""}" onclick="endSet('tab','${k}')">${l}</button>`).join("")}</div>${body}`;
 }
+
+/* Le plateau final, avec un bouton pour revenir au score. */
+function seeBoard() { peek = true; render(); if (window.MOBILE) show("board"); }
 
 /* ---------- fenêtres ---------- */
 /* Le bouton dit ce qu'il valide : l'action, le nombre de cartes et la somme en jeu. */
@@ -1206,18 +1219,9 @@ function renderOverlay() {
   }
   o.style.background = "";
   if (S.over) {
-    let title = "Mars n'est pas terraformée : perdu.";
-    if (S.won) title = "Mars est terraformée : gagné !";
-    const bot = S.players.find(p => p.bot);
-    if (bot) title = S.lost ? "Mars n'est pas prête à temps : MarsBot gagne." : S.won ? "Vous battez MarsBot !" : S.players[0].score.total === bot.score.total ? "Égalité : MarsBot l'emporte." : "MarsBot gagne.";
-    else if (!S.solo) {
-      const key = p => p.score.total * 10000 + p.res.megacredits, best = Math.max(...S.players.map(key));
-      const first = S.players.filter(p => key(p) === best);
-      title = first.length > 1 ? "Égalité !" : `Victoire de ${esc(first[0].name)}`;
-    }
-    const open = !!o.querySelector("details[open]"), y = o.firstElementChild?.scrollTop || 0;
-    o.innerHTML = peek ? "" : `<div class="modal end"><h2>${title}</h2>${endStats()}<button class="primary" onclick="newGameScreen(true)">Nouvelle partie</button> <button onclick="peek=true;renderOverlay()">Voir le plateau</button></div>`;
-    if (!peek) { const all = o.querySelector("details"); if (all) all.open = open; o.firstElementChild.scrollTop = y; }
+    const open = !!o.querySelector(".alldata[open]"), y = o.firstElementChild?.scrollTop || 0;
+    o.innerHTML = peek ? "" : `<div class="modal end"><h2>${esc(endTitle())}</h2>${endStats()}<button class="primary" onclick="newGameScreen(true)">Nouvelle partie</button> <button onclick="seeBoard()">Voir le plateau</button></div>`;
+    if (!peek) { const all = o.querySelector(".alldata"); if (all) all.open = open; o.firstElementChild.scrollTop = y; }
     return;
   }
   if (!d || d.kind === "space" || peek) { o.innerHTML = ""; return; }

@@ -3,7 +3,6 @@
 Règles : livret « Automa » de FryxGames et implémentation de terraforming-mars/terraforming-mars.
 Il ne paie rien et ne choisit rien : à son tour il révèle une carte, et chaque badge fait avancer une de ses pistes."""
 from engine import CELL_PRICE, RES, Player, load
-from extensions import on_goal
 
 LEVELS = {"easy": "facile", "normal": "normal", "hard": "difficile", "brutal": "brutal"}
 SIZE = 18  # dernière case d'une piste
@@ -316,7 +315,6 @@ class Bot(Player):
         i = min(found, key=lambda i: max(0, g.milestones[i]["min"] - g.measure(human, g.milestones[i]["counter"])))
         self.say(f"obtient le jalon {g.milestones[i]['name']}", "milestone")
         g.claimed[i] = self.index
-        on_goal(g, self)
         return True
 
     def strength(self, counter):
@@ -358,7 +356,6 @@ class Bot(Player):
             return False
         self.say(f"finance la récompense {g.awards[i]['name']}", "award")
         g.funded[i] = self.index
-        on_goal(g, self)
         return True
 
     # ------------------------------------------------------------- cartes
